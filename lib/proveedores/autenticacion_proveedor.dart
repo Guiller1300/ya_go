@@ -1,3 +1,48 @@
+// autenticacion_proveedor.dart
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../modelos/login_respuesta.dart';
+import '../modelos/login_solicitud.dart';
+import '../servicios/api_autenticacion.dart';
+
+/// Proveedor global de autenticación que expone el estado y métodos para el login.
+final autenticacionProveedor =
+    StateNotifierProvider<AutenticacionNotifier, AsyncValue<LoginRespuesta?>>(
+      (ref) => AutenticacionNotifier(),
+    );
+
+/// Notificador encargado de manejar la lógica de autenticación y el estado.
+class AutenticacionNotifier extends StateNotifier<AsyncValue<LoginRespuesta?>> {
+  AutenticacionNotifier() : super(const AsyncValue.data(null));
+
+  /// Método para iniciar sesión. Cambia el estado a loading, éxito o error.
+  Future<void> iniciarSesion(LoginSolicitud solicitud) async {
+    state = const AsyncValue.loading();
+
+    try {
+      final respuesta = await ApiAutenticacion.iniciarSesion(solicitud);
+
+      if (respuesta != null) {
+        state = AsyncValue.data(respuesta);
+      } else {
+        state = AsyncValue.error(
+          'Credenciales incorrectas o error en la API',
+          StackTrace.current,
+        );
+      }
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  /// Método para cerrar sesión (resetea el estado).
+  void cerrarSesion() {
+    state = const AsyncValue.data(null);
+  }
+}
+
+/*
+DALKY
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // Creamos un modelo de respuesta para poder retornar datos:
@@ -42,4 +87,4 @@ class AutenticacionNotifier extends StateNotifier<bool> {
   void cerrarSesion() {
     state = false;
   }
-}
+}*/
