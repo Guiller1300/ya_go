@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_yago_1/presentacion/widgets/menu_lateral.dart';
 import 'package:go_router/go_router.dart';
+import '../../proveedores/usuario_proveedor.dart';
 
-class InicioPantalla extends StatefulWidget {
+class InicioPantalla extends ConsumerStatefulWidget {
   const InicioPantalla({super.key});
 
   @override
-  State<InicioPantalla> createState() => _InicioPantallaState();
+  ConsumerState<InicioPantalla> createState() => _InicioPantallaState();
 }
 
-class _InicioPantallaState extends State<InicioPantalla>
+class _InicioPantallaState extends ConsumerState<InicioPantalla>
     with SingleTickerProviderStateMixin {
   bool menuAbierto = false;
   bool disponible = true;
@@ -61,6 +63,7 @@ class _InicioPantallaState extends State<InicioPantalla>
 
   @override
   Widget build(BuildContext context) {
+    final usuario = ref.watch(usuarioProveedor);
     final double screenWidth = MediaQuery.of(context).size.width;
     final bool esDispositivoMovil = screenWidth < 600;
 
@@ -81,10 +84,7 @@ class _InicioPantallaState extends State<InicioPantalla>
             child: const SafeArea(
               child: Material(
                 elevation: 4,
-                child: SizedBox(
-                  width: 270,
-                  child: MenuLateralYAgo(),
-                ),
+                child: SizedBox(width: 270, child: MenuLateralYAgo()),
               ),
             ),
           ),
@@ -95,7 +95,10 @@ class _InicioPantallaState extends State<InicioPantalla>
               children: [
                 // AppBar personalizado
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -103,21 +106,26 @@ class _InicioPantallaState extends State<InicioPantalla>
                         icon: const Icon(Icons.menu, color: Colors.black87),
                         onPressed: toggleMenu,
                       ),
-                      
                       ElevatedButton(
                         onPressed: cambiarEstadoDisponibilidad,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                              disponible ? Colors.green : const Color(0xffE84E4E),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          backgroundColor: disponible
+                              ? Colors.green
+                              : const Color(0xffE84E4E),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(30),
                           ),
                         ),
-
                         child: Text(
                           disponible ? 'Disponible' : 'Ocupado',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       IconButton(
@@ -136,16 +144,44 @@ class _InicioPantallaState extends State<InicioPantalla>
                         padding: const EdgeInsets.all(16.0),
                         child: Center(
                           child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: esDispositivoMovil ? double.infinity : 500),
+                            constraints: BoxConstraints(
+                              maxWidth: esDispositivoMovil
+                                  ? double.infinity
+                                  : 500,
+                            ),
                             child: Column(
                               children: [
                                 const SizedBox(height: 20),
-                                Image.asset('assets/images/logotipo.png', height: 180),
-                                const SizedBox(height: 24),
+                                Image.asset(
+                                  'assets/images/logotipo.png',
+                                  height: 180,
+                                ),
+                                if (usuario != null) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    '👤 ${usuario.nombre}',
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    '📧 ${usuario.correo}',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
                                 const Text(
                                   'Permitir el acceso a tu ubicación en todo momento',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                                 const SizedBox(height: 16),
                                 const Text(
@@ -153,7 +189,10 @@ class _InicioPantallaState extends State<InicioPantalla>
                                   '- Encontrar las mejores solicitudes para ti\n'
                                   '- Mostrar tu tiempo de llegada\n'
                                   '- Visualizar tu ruta en el mapa',
-                                  style: TextStyle(fontSize: 15, color: Colors.black54),
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: Colors.black54,
+                                  ),
                                   textAlign: TextAlign.center,
                                 ),
                                 const SizedBox(height: 24),
@@ -168,7 +207,10 @@ class _InicioPantallaState extends State<InicioPantalla>
                                   ),
                                   child: const Text(
                                     'Ir a la Configuración',
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -189,19 +231,17 @@ class _InicioPantallaState extends State<InicioPantalla>
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: 0,
         onTap: (index) {
-          //Implementar navegación real
-            switch (index) {
-      case 0:
-        context.go('/ingresos');
-        break;
-      case 1:
-        context.go('/solicitud');
-        break;
-      case 2:
-        context.go('/priorizar');
-        break;
-      // Agrega más rutas si es necesario
-    }
+          switch (index) {
+            case 0:
+              context.go('/ingresos');
+              break;
+            case 1:
+              context.go('/solicitud');
+              break;
+            case 2:
+              context.go('/priorizar');
+              break;
+          }
         },
         items: const [
           BottomNavigationBarItem(
@@ -212,10 +252,7 @@ class _InicioPantallaState extends State<InicioPantalla>
             icon: Icon(Icons.assignment),
             label: 'Solicitudes',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.star),
-            label: 'Priorizar',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.star), label: 'Priorizar'),
         ],
       ),
     );

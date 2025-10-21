@@ -1,63 +1,61 @@
-import 'package:flutter/material.dart';
+/*import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../modelos/login_solicitud.dart';
-import '../../../proveedores/autenticacion_proveedor.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import '../../../servicios/api_autenticacion.dart';
+import '../../proveedores/autenticacion_proveedor.html';
 import '../../../proveedores/usuario_proveedor.dart';
 
-class LoginPantalla extends ConsumerStatefulWidget {
+class LoginPantalla extends ConsumerWidget {
   const LoginPantalla({super.key});
 
   @override
-  ConsumerState<LoginPantalla> createState() => _LoginPantallaState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final correoController = TextEditingController();
+    final contrasenaController = TextEditingController();
 
-class _LoginPantallaState extends ConsumerState<LoginPantalla> {
-  final correoController = TextEditingController();
-  final contrasenaController = TextEditingController();
+    Future<void> iniciarSesionConGoogle() async {
+      try {
+        final cuenta = await GoogleSignIn().signIn();
+        if (cuenta == null) return;
 
-  @override
-  void initState() {
-    super.initState();
+        final auth = await cuenta.authentication;
+        final idToken = auth.idToken;
 
-    // Esperar a que el build inicial se complete
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.listen(autenticacionProveedor, (previous, next) {
-        next.whenOrNull(
-          data: (loginRespuesta) {
-            if (loginRespuesta?.usuario != null) {
-              ref
-                  .read(usuarioProveedor.notifier)
-                  .establecerUsuario(loginRespuesta!.usuario);
+        if (idToken != null) {
+          final respuesta = await ApiAutenticacion.loginConGoogle(idToken);
 
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Inicio de sesión exitoso')),
-              );
+          if (respuesta != null) {
+            final token = respuesta['token'];
+            final usuario = respuesta['usuario'];
 
-              context.go('/inicio');
-            }
-          },
-          error: (error, _) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(error.toString())));
-          },
-        );
-      });
-    });
-  }
+            // Aquí podrías guardar el token si lo necesitas (ej: en SharedPreferences)
+            ref
+                .read(usuarioProveedor.notifier)
+                .establecerUsuario(
+                  '${usuario['nombre']} ${usuario['apellido']}',
+                  usuario['email'],
+                );
 
-  void _iniciarSesion() {
-    final solicitud = LoginSolicitud(
-      usuario: correoController.text.trim(),
-      contrasena: contrasenaController.text.trim(),
-    );
-    ref.read(autenticacionProveedor.notifier).iniciarSesion(solicitud);
-  }
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Inicio con Google exitoso')),
+            );
 
-  @override
-  Widget build(BuildContext context) {
-    final estado = ref.watch(autenticacionProveedor);
+            context.go('/inicio');
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('No se pudo iniciar sesión con Google'),
+              ),
+            );
+          }
+        }
+      } catch (e) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFFDFBFF),
@@ -106,16 +104,12 @@ class _LoginPantallaState extends ConsumerState<LoginPantalla> {
             ),
             const SizedBox(height: 30),
 
+            // BOTÓN INGRESAR (login tradicional)
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 icon: const Icon(Icons.login),
-                label: estado.isLoading
-                    ? const CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      )
-                    : const Text('Ingresar'),
+                label: const Text('Ingresar'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFFD3C4A),
                   foregroundColor: Colors.white,
@@ -125,15 +119,64 @@ class _LoginPantallaState extends ConsumerState<LoginPantalla> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onPressed: estado.isLoading ? null : _iniciarSesion,
+                onPressed: () {
+                  ref
+                      .read(autenticacionProveedor.notifier)
+                      .iniciarSesion(
+                        correoController.text,
+                        contrasenaController.text,
+                      );
+
+                  final autenticado = ref.read(autenticacionProveedor);
+
+                  if (autenticado) {
+                    ref
+                        .read(usuarioProveedor.notifier)
+                        .establecerUsuario(
+                          'Admin YA!GO3',
+                          correoController.text,
+                        );
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Inicio de sesión exitoso')),
+                    );
+
+                    context.go('/inicio');
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Credenciales incorrectas')),
+                    );
+                  }
+                },
               ),
             ),
+
+            const SizedBox(height: 15),
+
+            // BOTÓN GOOGLE
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.g_mobiledata),
+                label: const Text('Continuar con Google'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black87,
+                  elevation: 2,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  textStyle: const TextStyle(fontSize: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: iniciarSesionConGoogle,
+              ),
+            ),
+
             const SizedBox(height: 10),
 
             TextButton(
-              onPressed: () {
-                context.push('/registro');
-              },
+              onPressed: () => context.push('/registro'),
               child: const Text(
                 '¿No tienes cuenta? Crear una cuenta',
                 style: TextStyle(color: Colors.deepOrange),
@@ -145,6 +188,7 @@ class _LoginPantallaState extends ConsumerState<LoginPantalla> {
     );
   }
 }
+*/
 
 
 
