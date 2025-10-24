@@ -1,114 +1,178 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../servicios/api_autenticacion.dart';
-import '../../modelos/verificacion_otp.dart';
-import '../../proveedores/usuario_proveedor.dart';
-import '../../modelos/usuario.dart';
+import '../../modelos/login_respuesta.dart';
 
-class VerificacionOtpPantalla extends ConsumerStatefulWidget {
+class VerificacionOtpPantalla extends StatefulWidget {
+  final String correo;
   final String telefono;
 
-  const VerificacionOtpPantalla({super.key, required this.telefono});
+  const VerificacionOtpPantalla({
+    super.key,
+    required this.correo,
+    required this.telefono,
+  });
 
   @override
-  ConsumerState<VerificacionOtpPantalla> createState() =>
+  State<VerificacionOtpPantalla> createState() =>
       _VerificacionOtpPantallaState();
 }
 
-class _VerificacionOtpPantallaState
-    extends ConsumerState<VerificacionOtpPantalla> {
+class _VerificacionOtpPantallaState extends State<VerificacionOtpPantalla> {
   final _codigoController = TextEditingController();
   bool _cargando = false;
+
+  @override
+  void dispose() {
+    _codigoController.dispose();
+    super.dispose();
+  }
 
   Future<void> _verificarCodigo() async {
     final codigo = _codigoController.text.trim();
 
-    if (codigo.length != 6) {
-      _mostrarError('El código debe tener 6 dígitos.');
+    if (codigo.isEmpty || codigo.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ingresa el código completo')),
+      );
       return;
     }
 
     setState(() => _cargando = true);
 
-    try {
-      // Llamada al backend
-      final respuesta = await ApiAutenticacion.verificarOtp(
-        VerificacionOtpDto(telefono: widget.telefono, codigo: codigo),
+    final LoginRespuesta? respuesta = await ApiAutenticacion.verificarOtp(
+      widget.correo,
+      widget.telefono,
+      codigo,
+    );
+
+    setState(() => _cargando = false);
+
+    if (respuesta != null) {
+      // Guardar token y datos del usuario localmente
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('token', respuesta.token);
+      await prefs.setString('usuarioEmail', respuesta.usuario.email);
+      await prefs.setString('usuarioRol', respuesta.usuario.roles.join(','));
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('✅ Verificación exitosa')));
+
+      // Redirigir a pantalla principal
+      context.go('/inicio');
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('❌ Código incorrecto o expirado')),
       );
-
-      if (respuesta != null && respuesta['usuario'] != null) {
-        final datos = respuesta['usuario'];
-
-        final usuario = Usuario(
-          nombre: '${datos['nombre']} ${datos['apellido']}',
-          correo: datos['email'] ?? '',
-        );
-
-        // Guardar en el proveedor global
-        ref.read(usuarioProveedor.notifier).establecerUsuario(usuario);
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Inicio de sesión exitoso')),
-          );
-
-          context.go('/inicio');
-        }
-      } else {
-        _mostrarError('Código incorrecto o expirado');
-      }
-    } catch (e) {
-      _mostrarError('Error de conexión o servidor');
-    } finally {
-      setState(() => _cargando = false);
     }
-  }
-
-  void _mostrarError(String mensaje) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
   @override
   Widget build(BuildContext context) {
+    final ancho = MediaQuery.of(context).size.width;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Verificación OTP')),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        foregroundColor: Colors.black,
+        title: const Text('Verificar código'),
+      ),
+      backgroundColor: Colors.white,
       body: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              'Hemos enviado un código a: ${widget.telefono}',
-              style: const TextStyle(fontSize: 16),
+            const SizedBox(height: 40),
+            const Text(
+              "Introduce el código enviado a tu correo",
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 10),
+            Text(
+              widget.correo,
+              style: const TextStyle(color: Colors.grey),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 40),
+
+            // Campo de código OTP
             TextField(
               controller: _codigoController,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Código de 6 dígitos',
-                prefixIcon: Icon(Icons.lock_outline),
-                border: OutlineInputBorder(),
+              textAlign: TextAlign.center,
+              maxLength: 6,
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '••••••',
+                hintStyle: const TextStyle(
+                  fontSize: 28,
+                  letterSpacing: 10,
+                  color: Colors.black26,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderSide: const BorderSide(
+                    color: Colors.redAccent,
+                    width: 2,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              style: const TextStyle(
+                fontSize: 28,
+                letterSpacing: 8,
+                color: Colors.black87,
               ),
             ),
-            const SizedBox(height: 25),
+            const SizedBox(height: 30),
+
+            // Botón de verificar
             SizedBox(
-              width: double.infinity,
+              width: ancho,
+              height: 55,
               child: ElevatedButton(
                 onPressed: _cargando ? null : _verificarCodigo,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFD3C4A),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  textStyle: const TextStyle(fontSize: 16),
+                  backgroundColor: Colors.redAccent,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
                 child: _cargando
                     ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Verificar código'),
+                    : const Text(
+                        'Verificar código',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Reenviar código
+            TextButton(
+              onPressed: _cargando
+                  ? null
+                  : () {
+                      context.go('/telefono');
+                    },
+              child: const Text(
+                "Reenviar código",
+                style: TextStyle(
+                  color: Colors.black54,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],

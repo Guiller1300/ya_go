@@ -167,7 +167,7 @@ class _InicioPantallaState extends ConsumerState<InicioPantalla>
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
-                                    '📧 ${usuario.correo}',
+                                    '📧 ${usuario.email}',
                                     style: const TextStyle(
                                       fontSize: 15,
                                       color: Colors.black54,

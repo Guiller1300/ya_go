@@ -4,8 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 // Importa tus pantallas
-import 'presentacion/pantallas/splash_pantalla.dart';
-import 'presentacion/pantallas/inicio_pantalla.dart';
 import 'presentacion/pantallas/ingresos_pantalla.dart';
 import 'presentacion/pantallas/solicitud_pantalla.dart';
 import 'presentacion/pantallas/priorizar_pantalla.dart';
@@ -13,6 +11,7 @@ import 'presentacion/pantallas/seguridad_pantalla.dart';
 
 import 'presentacion/pantallas/telefono_pantalla.dart';
 import 'presentacion/pantallas/verificacion_otp_pantalla.dart';
+import 'presentacion/pantallas/login_opciones_pantalla.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,15 +20,25 @@ void main() async {
 }
 
 final _router = GoRouter(
-  initialLocation: '/telefono',
+  initialLocation: '/inicio_sesion',
   routes: [
     GoRoute(
-      path: '/splash',
-      builder: (context, state) => const SplashPantalla(),
+      path: '/inicio_sesion',
+      builder: (context, state) => const InicioSesionPantalla(),
     ),
     GoRoute(
-      path: '/inicio',
-      builder: (context, state) => const InicioPantalla(),
+      path: '/telefono',
+      builder: (context, state) => const TelefonoPantalla(),
+    ),
+    GoRoute(
+      path: '/verificar_otp',
+      builder: (context, state) {
+        final args = state.extra as Map?;
+        return VerificacionOtpPantalla(
+          correo: args?['correo'] ?? '',
+          telefono: args?['telefono'] ?? '',
+        );
+      },
     ),
     GoRoute(
       path: '/ingresos',
@@ -46,17 +55,6 @@ final _router = GoRouter(
     GoRoute(
       path: '/seguridad',
       builder: (context, state) => const SeguridadPantalla(),
-    ),
-    GoRoute(
-      path: '/telefono',
-      builder: (context, state) => const TelefonoPantalla(),
-    ),
-    GoRoute(
-      path: '/verificar-otp/:telefono',
-      builder: (context, state) {
-        final telefono = state.pathParameters['telefono']!;
-        return VerificacionOtpPantalla(telefono: telefono);
-      },
     ),
   ],
 );
