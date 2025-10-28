@@ -1,5 +1,5 @@
 import 'package:go_router/go_router.dart';
-import '../../presentacion/pantallas/inicio_pantalla.dart';
+import '../../presentacion/pantallas/cliente/inicio_pantalla.dart';
 import '../../presentacion/pantallas/ingresos_pantalla.dart';
 import '../../presentacion/pantallas/solicitud_pantalla.dart';
 import '../../presentacion/pantallas/priorizar_pantalla.dart';

@@ -3,15 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
-// Importa tus pantallas
+// ====================
+// IMPORTACIONES
+// ====================
+
+// Autenticación
+import 'presentacion/pantallas/autenticacion/login_opciones_pantalla.dart';
+import 'presentacion/pantallas/autenticacion/telefono_pantalla.dart';
+import 'presentacion/pantallas/autenticacion/verificacion_otp_pantalla.dart';
+import 'presentacion/pantallas/autenticacion/splash_pantalla.dart';
+
+// Cliente
+import 'presentacion/pantallas/cliente/inicio_pantalla.dart';
+import 'presentacion/pantallas/cliente/menu_lateral_cliente.dart';
+import 'presentacion/pantallas/cliente/navbar_superior.dart';
+
+// Otras pantallas
 import 'presentacion/pantallas/ingresos_pantalla.dart';
 import 'presentacion/pantallas/solicitud_pantalla.dart';
 import 'presentacion/pantallas/priorizar_pantalla.dart';
-import 'presentacion/pantallas/seguridad_pantalla.dart';
-
-import 'presentacion/pantallas/telefono_pantalla.dart';
-import 'presentacion/pantallas/verificacion_otp_pantalla.dart';
-import 'presentacion/pantallas/login_opciones_pantalla.dart';
+import 'presentacion/widgets/cerrar_sesion_pantalla.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,9 +30,20 @@ void main() async {
   runApp(const ProviderScope(child: YaGo3App()));
 }
 
+// ====================
+// CONFIGURACIÓN DE RUTAS
+// ====================
+
 final _router = GoRouter(
-  initialLocation: '/inicio_sesion',
+  initialLocation: '/splash',
   routes: [
+    // Splash
+    GoRoute(
+      path: '/splash',
+      builder: (context, state) => const SplashPantalla(),
+    ),
+
+    // Login / OTP
     GoRoute(
       path: '/inicio_sesion',
       builder: (context, state) => const InicioSesionPantalla(),
@@ -40,6 +62,14 @@ final _router = GoRouter(
         );
       },
     ),
+
+    // Cliente
+    GoRoute(
+      path: '/inicio',
+      builder: (context, state) => const InicioPantalla(),
+    ),
+
+    // Otras pantallas
     GoRoute(
       path: '/ingresos',
       builder: (context, state) => const IngresosPantalla(),
@@ -52,12 +82,18 @@ final _router = GoRouter(
       path: '/priorizar',
       builder: (context, state) => const PriorizarPantalla(),
     ),
+
+    // Cerrar sesión
     GoRoute(
-      path: '/seguridad',
-      builder: (context, state) => const SeguridadPantalla(),
+      path: '/cerrar_sesion',
+      builder: (context, state) => const CerrarSesionPantalla(),
     ),
   ],
 );
+
+// ====================
+// APP PRINCIPAL
+// ====================
 
 class YaGo3App extends StatelessWidget {
   const YaGo3App({super.key});

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 //import '../../servicios/api_autenticacion.dart';
+import '../../../servicios/google_auth_servicio.dart';
 
 class InicioSesionPantalla extends StatefulWidget {
   const InicioSesionPantalla({super.key});
@@ -19,6 +20,24 @@ class _InicioSesionPantallaState extends State<InicioSesionPantalla> {
   void _continuarConGoogle() async {
     setState(() => _cargando = true);
 
+    final respuesta = await GoogleAuthServicio.iniciarSesionConGoogle(context);
+
+    setState(() => _cargando = false);
+
+    if (respuesta != null) {
+      // Si la autenticación fue exitosa, podés guardar sesión o redirigir
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('✅ Bienvenido con Google')));
+
+      // Ejemplo: redirigir al inicio
+      context.go('/inicio');
+    }
+  }
+
+  /*void _continuarConGoogle() async {
+    setState(() => _cargando = true);
+
     // Aquí más adelante integrarás el paquete google_sign_in
     // y luego enviarás el idToken a ApiAutenticacion.loginConGoogle()
 
@@ -28,7 +47,7 @@ class _InicioSesionPantallaState extends State<InicioSesionPantalla> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text("Login con Google aún no implementado")),
     );
-  }
+  }*/
 
   void _continuarConClave() {
     ScaffoldMessenger.of(context).showSnackBar(
