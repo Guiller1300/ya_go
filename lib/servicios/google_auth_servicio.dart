@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'api_autenticacion.dart';
 import '../modelos/login_respuesta.dart';
+import 'sesion_servicio.dart';
 
 class GoogleAuthServicio {
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
@@ -15,10 +15,7 @@ class GoogleAuthServicio {
     BuildContext context,
   ) async {
     try {
-      // 🔹 Cierra sesión previa de Google para mostrar selector de cuentas
-      await _googleSignIn.signOut();
-
-      // 🔹 Inicia sesión
+      await _googleSignIn.signOut(); // para permitir elegir cuenta
       final cuenta = await _googleSignIn.signIn();
 
       if (cuenta == null) {
@@ -28,7 +25,6 @@ class GoogleAuthServicio {
         return null;
       }
 
-      // 🔹 Obtiene el token de autenticación
       final auth = await cuenta.authentication;
       final idToken = auth.idToken;
 
@@ -45,9 +41,14 @@ class GoogleAuthServicio {
       final respuesta = await ApiAutenticacion.loginConGoogle(idToken);
 
       if (respuesta != null) {
-        final storage = const FlutterSecureStorage();
-        await storage.write(key: 'token', value: respuesta.token);
-        await storage.write(key: 'email', value: respuesta.usuario.email);
+        // 🔹 Guardar sesión completa
+        await SesionServicio.guardarSesion(
+          token: respuesta.token,
+          email: respuesta.usuario.email,
+          rol: (respuesta.usuario.roles.isNotEmpty)
+              ? respuesta.usuario.roles.first
+              : 'sin_rol',
+        );
 
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -55,9 +56,7 @@ class GoogleAuthServicio {
           ),
         );
 
-        // 🔹 Redirigir al inicio
         context.go('/inicio');
-
         return respuesta;
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -74,7 +73,6 @@ class GoogleAuthServicio {
     }
   }
 
-  // 🔹 Método para cerrar sesión también en Google (usado al salir de la app)
   static Future<void> cerrarSesionGoogle() async {
     try {
       await _googleSignIn.signOut();

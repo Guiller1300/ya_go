@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import '../modelos/login_respuesta.dart';
 
 class ApiAutenticacion {
-  static const String _baseUrl = 'http://192.168.0.19:5197/api/auth';
+  static const String _baseUrl = 'http://192.168.0.12:5197/api/auth';
 
   // ================================
   // 1️⃣ Enviar OTP por correo

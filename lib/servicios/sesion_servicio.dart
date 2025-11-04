@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'google_auth_servicio.dart';
 
 class SesionServicio {
-  static const String _tokenKey = 'token';
-  static const String _emailKey = 'usuarioEmail';
-  static const String _rolKey = 'usuarioRol';
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'token';
+  static const _emailKey = 'usuarioEmail';
+  static const _rolKey = 'usuarioRol';
 
   // Guardar sesión
   static Future<void> guardarSesion({
@@ -14,24 +15,25 @@ class SesionServicio {
     required String email,
     required String rol,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, token);
-    await prefs.setString(_emailKey, email);
-    await prefs.setString(_rolKey, rol);
+    await _storage.write(key: _tokenKey, value: token);
+    await _storage.write(key: _emailKey, value: email);
+    await _storage.write(key: _rolKey, value: rol);
   }
 
   // Obtener token
   static Future<String?> obtenerToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_tokenKey);
+    return await _storage.read(key: _tokenKey);
   }
 
-  // Cerrar sesión
+  // Verificar si hay sesión activa
+  static Future<bool> haySesionActiva() async {
+    final token = await _storage.read(key: _tokenKey);
+    return token != null && token.isNotEmpty;
+  }
+
   // Cerrar sesión y redirigir
   static Future<void> cerrarSesion(BuildContext context) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-
+    await _storage.deleteAll();
     await GoogleAuthServicio.cerrarSesionGoogle();
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -39,12 +41,5 @@ class SesionServicio {
     );
 
     if (context.mounted) context.go('/inicio_sesion');
-  }
-
-  // Verificar si hay sesión activa
-  static Future<bool> haySesionActiva() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_tokenKey);
-    return token != null && token.isNotEmpty;
   }
 }

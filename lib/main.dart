@@ -15,14 +15,11 @@ import 'presentacion/pantallas/autenticacion/splash_pantalla.dart';
 
 // Cliente
 import 'presentacion/pantallas/cliente/inicio_pantalla.dart';
-import 'presentacion/pantallas/cliente/menu_lateral_cliente.dart';
-import 'presentacion/pantallas/cliente/navbar_superior.dart';
+import 'presentacion/pantallas/cliente/busqueda_destino_pantalla.dart';
+import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
+import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
 
 // Otras pantallas
-import 'presentacion/pantallas/ingresos_pantalla.dart';
-import 'presentacion/pantallas/solicitud_pantalla.dart';
-import 'presentacion/pantallas/priorizar_pantalla.dart';
-import 'presentacion/widgets/cerrar_sesion_pantalla.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,15 +32,16 @@ void main() async {
 // ====================
 
 final _router = GoRouter(
+  // 🔹 Inicia en Splash
   initialLocation: '/splash',
   routes: [
-    // Splash
+    // 🕓 Splash (verifica sesión automáticamente)
     GoRoute(
       path: '/splash',
       builder: (context, state) => const SplashPantalla(),
     ),
 
-    // Login / OTP
+    // 🔐 Login / OTP
     GoRoute(
       path: '/inicio_sesion',
       builder: (context, state) => const InicioSesionPantalla(),
@@ -63,31 +61,33 @@ final _router = GoRouter(
       },
     ),
 
-    // Cliente
+    // 🚖 Cliente
     GoRoute(
       path: '/inicio',
       builder: (context, state) => const InicioPantalla(),
     ),
+    GoRoute(
+      path: '/busqueda_destino',
+      builder: (context, state) => const BusquedaDestinoPantalla(),
+    ),
+    GoRoute(
+      path: '/seleccionar_punto_mapa',
+      builder: (context, state) => const SeleccionarPuntoMapaPantalla(),
+    ),
+    GoRoute(
+      path: '/resumen_viaje',
+      builder: (context, state) {
+        final args = state.extra as Map?;
+        return ResumenViajePantalla(
+          origenLat: args?['origenLat'],
+          origenLng: args?['origenLng'],
+          destinoLat: args?['destinoLat'],
+          destinoLng: args?['destinoLng'],
+        );
+      },
+    ),
 
-    // Otras pantallas
-    GoRoute(
-      path: '/ingresos',
-      builder: (context, state) => const IngresosPantalla(),
-    ),
-    GoRoute(
-      path: '/solicitud',
-      builder: (context, state) => const SolicitudPantalla(),
-    ),
-    GoRoute(
-      path: '/priorizar',
-      builder: (context, state) => const PriorizarPantalla(),
-    ),
-
-    // Cerrar sesión
-    GoRoute(
-      path: '/cerrar_sesion',
-      builder: (context, state) => const CerrarSesionPantalla(),
-    ),
+    // 📊 Otras pantallas
   ],
 );
 
