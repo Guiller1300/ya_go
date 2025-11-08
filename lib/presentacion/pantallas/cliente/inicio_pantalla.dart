@@ -205,6 +205,7 @@ class _InicioPantallaState extends State<InicioPantalla>
           ),
 
           // 🔍 BARRA DE BÚSQUEDA + BOTÓN MENU CON ANIMACIÓN
+          // Dentro del Positioned (barra superior)
           Positioned(
             top: 50,
             left: 15,
@@ -229,7 +230,8 @@ class _InicioPantallaState extends State<InicioPantalla>
                           ],
                         ),
                         child: IconButton(
-                          icon: const Icon(Icons.menu, color: Colors.black87),
+                          // 🔴 color cambiado a rojo institucional
+                          icon: const Icon(Icons.menu, color: Colors.redAccent),
                           onPressed: () =>
                               _scaffoldKey.currentState?.openDrawer(),
                         ),
@@ -238,7 +240,7 @@ class _InicioPantallaState extends State<InicioPantalla>
                   },
                 ),
                 const SizedBox(width: 10),
-                // 🔎 Campo búsqueda
+                // 🔍 Campo búsqueda
                 Expanded(
                   child: GestureDetector(
                     onTap: () async {
@@ -277,7 +279,8 @@ class _InicioPantallaState extends State<InicioPantalla>
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.search, color: Colors.grey),
+                          // 🔴 color cambiado a rojo institucional
+                          const Icon(Icons.search, color: Colors.redAccent),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -308,11 +311,13 @@ class _InicioPantallaState extends State<InicioPantalla>
               ],
             ),
           ),
+
           // 📍 FAB: Mi ubicación
           Positioned(
             right: 15,
             bottom: 180,
             child: FloatingActionButton(
+              heroTag: 'fab_mi_ubicacion', // único por pantalla
               backgroundColor: Colors.white,
               elevation: 5,
               onPressed: _centrarEnMiUbicacion,
@@ -324,6 +329,7 @@ class _InicioPantallaState extends State<InicioPantalla>
             right: 15,
             bottom: 120,
             child: FloatingActionButton(
+              heroTag: 'fab_brujula',
               backgroundColor: Colors.white,
               elevation: 5,
               onPressed: _orientarAlNorte,
@@ -338,7 +344,14 @@ class _InicioPantallaState extends State<InicioPantalla>
             right: 100,
             child: ElevatedButton.icon(
               onPressed: () {
-                context.push('/seleccionar_punto_mapa');
+                context.push(
+                  '/seleccionar_punto_mapa',
+                  extra: {
+                    'lat': _posicionInicial.latitude,
+                    'lng': _posicionInicial.longitude,
+                    'direccion': _direccionActual,
+                  },
+                );
               },
               icon: const Icon(Icons.local_taxi, color: Colors.white, size: 18),
               label: const Text(

@@ -6,6 +6,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 
+// IMPORTS NUEVOS
+import 'package:go_router/go_router.dart';
+import '../../../servicios/api_viajes.dart';
+import '../../../modelos/viaje_model.dart';
+
 class ResumenViajePantalla extends StatefulWidget {
   final double? origenLat;
   final double? origenLng;
@@ -265,14 +270,56 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              '🚗 Solicitud enviada — buscando conductor...',
+                      onPressed: () async {
+                        if (widget.origenLat == null ||
+                            widget.destinoLat == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Coordenadas inválidas.'),
+                            ),
+                          );
+                          return;
+                        }
+
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.redAccent,
                             ),
                           ),
                         );
+
+                        final viaje = Viaje(
+                          origenLat: widget.origenLat!,
+                          origenLng: widget.origenLng!,
+                          destinoLat: widget.destinoLat!,
+                          destinoLng: widget.destinoLng!,
+                          distanciaKm: distanciaKm,
+                          duracionMin: int.parse(tiempoMin),
+                          costo: costoRedondeado.toDouble(),
+                        );
+
+                        final resultado = await ApiViajes.solicitarViaje(viaje);
+
+                        if (context.mounted) Navigator.pop(context);
+
+                        if (resultado['exito']) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('✅ ${resultado['mensaje']}'),
+                            ),
+                          );
+                          context.go('/inicio');
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('❌ ${resultado['mensaje']}'),
+                              backgroundColor: Colors.redAccent,
+                            ),
+                          );
+                        }
                       },
                       icon: const Icon(Icons.local_taxi, color: Colors.white),
                       label: const Text(

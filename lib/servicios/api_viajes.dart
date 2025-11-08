@@ -1,0 +1,198 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../modelos/viaje_model.dart';
+import '../modelos/calificacion_model.dart';
+import 'sesion_servicio.dart';
+import 'package:flutter/material.dart';
+
+class ApiViajes {
+  // 🔹 Dirección base del backend
+  static const String _baseUrl = 'http://192.168.0.12:5197/api/viajes';
+
+  // ============================================
+  // 🚗 1️⃣ SOLICITAR VIAJE
+  // ============================================
+  static Future<Map<String, dynamic>> solicitarViaje(Viaje viaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final body = {
+        'OrigenLat': viaje.origenLat,
+        'OrigenLng': viaje.origenLng,
+        'DestinoLat': viaje.destinoLat,
+        'DestinoLng': viaje.destinoLng,
+        'DistanciaKm': viaje.distanciaKm,
+        'DuracionMin': viaje.duracionMin,
+        'Costo': viaje.costo,
+      };
+
+      debugPrint('🚀 Solicitando viaje con token: $token');
+      debugPrint('📦 Datos enviados: $body');
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/solicitar'),
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(body),
+      );
+
+      print('🔹 Código HTTP: ${response.statusCode}');
+      print('🔹 Cuerpo recibido: "${response.body}"');
+
+      final data = jsonDecode(response.body);
+      debugPrint('📨 Respuesta del servidor: $data');
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje solicitado correctamente',
+          'idViaje': data['idViaje'] ?? 0,
+        };
+      }
+
+      if (response.statusCode == 401) {
+        return {'exito': false, 'mensaje': 'Sesión expirada. Inicia sesión.'};
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al solicitar viaje',
+      };
+    } catch (e) {
+      debugPrint('❌ Error solicitando viaje: $e');
+      return {'exito': false, 'mensaje': 'Error de conexión: $e'};
+    }
+  }
+
+  // ============================================
+  // 🏁 2️⃣ FINALIZAR VIAJE
+  // ============================================
+  static Future<Map<String, dynamic>> finalizarViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/finalizar/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje finalizado correctamente',
+        };
+      }
+
+      if (response.statusCode == 400) {
+        return {
+          'exito': false,
+          'mensaje': data['mensaje'] ?? 'El viaje no puede finalizarse aún',
+        };
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al finalizar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+
+  // ============================================
+  // 🌟 3️⃣ CALIFICAR VIAJE
+  // ============================================
+  static Future<Map<String, dynamic>> calificarViaje(
+    Calificacion calificacion,
+  ) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final body = {
+        'IdViaje': calificacion.idViaje,
+        if (calificacion.idUsuario != null) 'IdUsuario': calificacion.idUsuario,
+        'Puntuacion': calificacion.puntuacion,
+        'Comentario': calificacion.comentario,
+      };
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/calificar'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(body),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Calificación enviada',
+        };
+      }
+
+      if (response.statusCode == 404) {
+        return {'exito': false, 'mensaje': 'Viaje no encontrado'};
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al calificar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+
+  // ============================================
+  // 📋 4️⃣ OBTENER MIS VIAJES
+  // ============================================
+  static Future<List<Viaje>> obtenerMisViajes() async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) return [];
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/mis-viajes'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((e) => Viaje.fromJson(e)).toList();
+      }
+
+      if (response.statusCode == 401) {
+        print('⚠️ Token expirado o inválido.');
+        return [];
+      }
+
+      print('⚠️ Error al obtener viajes: ${response.statusCode}');
+      return [];
+    } catch (e) {
+      print('⚠️ Error de conexión: $e');
+      return [];
+    }
+  }
+}

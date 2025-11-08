@@ -2,44 +2,87 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'google_auth_servicio.dart';
+import '../modelos/usuario.dart';
 
 class SesionServicio {
   static const _storage = FlutterSecureStorage();
+
+  // Claves
   static const _tokenKey = 'token';
   static const _emailKey = 'usuarioEmail';
   static const _rolKey = 'usuarioRol';
+  static const _nombreKey = 'usuarioNombre';
+  static const _apellidoKey = 'usuarioApellido';
+  static const _telefonoKey = 'usuarioTelefono';
 
-  // Guardar sesión
+  // 💾 Guardar sesión completa
   static Future<void> guardarSesion({
     required String token,
     required String email,
     required String rol,
+    String? nombre,
+    String? apellido,
+    String? telefono,
   }) async {
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _emailKey, value: email);
     await _storage.write(key: _rolKey, value: rol);
+    if (nombre != null) await _storage.write(key: _nombreKey, value: nombre);
+    if (apellido != null)
+      await _storage.write(key: _apellidoKey, value: apellido);
+    if (telefono != null)
+      await _storage.write(key: _telefonoKey, value: telefono);
+
+    debugPrint('🔐 Sesión guardada para $email con rol $rol');
   }
 
-  // Obtener token
+  // 🔍 Obtener usuario completo
+  static Future<Usuario?> obtenerUsuario() async {
+    final email = await _storage.read(key: _emailKey);
+    final token = await _storage.read(key: _tokenKey);
+    if (email == null || token == null) return null;
+
+    return Usuario(
+      id: '',
+      email: email,
+      nombre: await _storage.read(key: _nombreKey),
+      apellido: await _storage.read(key: _apellidoKey),
+      telefono: await _storage.read(key: _telefonoKey),
+      roles: [await _storage.read(key: _rolKey) ?? 'Cliente'],
+    );
+  }
+
+  // 🔑 Obtener token
+  /*static Future<String?> obtenerToken() async =>
+      await _storage.read(key: _tokenKey);*/
   static Future<String?> obtenerToken() async {
-    return await _storage.read(key: _tokenKey);
+    final token = await _storage.read(key: _tokenKey);
+    debugPrint('🪪 Token recuperado: $token');
+    return token;
   }
 
-  // Verificar si hay sesión activa
+  // ✅ Verificar sesión
   static Future<bool> haySesionActiva() async {
     final token = await _storage.read(key: _tokenKey);
-    return token != null && token.isNotEmpty;
+    final email = await _storage.read(key: _emailKey);
+    return token != null && email != null;
   }
 
-  // Cerrar sesión y redirigir
+  // 🚪 Cerrar sesión completa
   static Future<void> cerrarSesion(BuildContext context) async {
     await _storage.deleteAll();
     await GoogleAuthServicio.cerrarSesionGoogle();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sesión cerrada correctamente')),
+      );
+      context.go('/inicio_sesion');
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Sesión cerrada correctamente')),
-    );
-
-    if (context.mounted) context.go('/inicio_sesion');
+  // 🧹 Solo limpiar local
+  static Future<void> limpiarSesionLocal() async {
+    await _storage.deleteAll();
+    await GoogleAuthServicio.cerrarSesionGoogle();
   }
 }

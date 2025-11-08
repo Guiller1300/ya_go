@@ -1,18 +1,19 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../servicios/sesion_servicio.dart';
+import '../../../proveedores/usuario_proveedor.dart';
 
-class SplashPantalla extends StatefulWidget {
+class SplashPantalla extends ConsumerStatefulWidget {
   const SplashPantalla({super.key});
 
   @override
-  State<SplashPantalla> createState() => _SplashPantallaState();
+  ConsumerState<SplashPantalla> createState() => _SplashPantallaState();
 }
 
-class _SplashPantallaState extends State<SplashPantalla>
+class _SplashPantallaState extends ConsumerState<SplashPantalla>
     with SingleTickerProviderStateMixin {
-  final storage = const FlutterSecureStorage();
   late AnimationController _controller;
   late Animation<double> _animacion;
 
@@ -20,7 +21,7 @@ class _SplashPantallaState extends State<SplashPantalla>
   void initState() {
     super.initState();
 
-    // 🔹 Animación del logo (fade in)
+    // 🔹 Animación del logo
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
@@ -28,20 +29,26 @@ class _SplashPantallaState extends State<SplashPantalla>
     _animacion = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
     _controller.forward();
 
+    // Verificar sesión después de un pequeño delay
     _verificarSesion();
   }
 
   Future<void> _verificarSesion() async {
-    await Future.delayed(const Duration(seconds: 3));
+    await Future.delayed(const Duration(seconds: 2)); // animación
 
-    final token = await storage.read(key: 'token');
+    final usuario = await SesionServicio.obtenerUsuario();
 
     if (!mounted) return;
 
-    if (token != null && token.isNotEmpty) {
-      context.go('/inicio'); // 🔹 Ya autenticado
+    if (usuario != null) {
+      // 🔹 Inyectamos el usuario al provider global
+      ref.read(usuarioProveedor.notifier).state = usuario;
+
+      debugPrint('👤 Sesión detectada: ${usuario.nombre ?? usuario.email}');
+      context.go('/inicio');
     } else {
-      context.go('/inicio_sesion'); // 🔹 No autenticado
+      debugPrint('🚪 Sin sesión previa, redirigiendo al login...');
+      context.go('/inicio_sesion');
     }
   }
 
@@ -54,7 +61,7 @@ class _SplashPantallaState extends State<SplashPantalla>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFBE6EB), // rosado claro
+      backgroundColor: const Color(0xFFFBE6EB),
       body: Center(
         child: FadeTransition(
           opacity: _animacion,

@@ -13,7 +13,8 @@ class BusquedaDestinoPantalla extends StatefulWidget {
       _BusquedaDestinoPantallaState();
 }
 
-class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
+class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _destinoController = TextEditingController();
   List<dynamic> _resultados = [];
   bool _cargando = false;
@@ -21,10 +22,28 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
 
   final String _googleApiKey = "AIzaSyDEJgMZLeYf381t_ud8o8o0aVI2U9VaMj4";
 
+  late AnimationController _animController;
+  late Animation<double> _fadeAnim;
+
   @override
   void initState() {
     super.initState();
     _obtenerUbicacionActual();
+
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
+    _fadeAnim = CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeInOut,
+    );
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
   }
 
   Future<void> _obtenerUbicacionActual() async {
@@ -56,6 +75,7 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
         _resultados = data['predictions'];
         _cargando = false;
       });
+      _animController.forward(from: 0);
     } else {
       setState(() => _cargando = false);
     }
@@ -81,7 +101,7 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFFFFFF),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -93,19 +113,22 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
         child: SafeArea(
           child: Column(
             children: [
-              // 🔹 Barra superior personalizada
+              // 🔹 Barra superior con sombra
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
-                  vertical: 12,
+                  vertical: 14,
                 ),
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: Colors.white,
+                  borderRadius: BorderRadius.vertical(
+                    bottom: Radius.circular(18),
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.grey.withOpacity(0.15),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+                      color: Colors.black12,
+                      blurRadius: 6,
+                      offset: Offset(0, 3),
                     ),
                   ],
                 ),
@@ -130,53 +153,102 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
                 ),
               ),
 
-              const SizedBox(height: 10),
+              const SizedBox(height: 15),
 
-              // 🔹 Campo de búsqueda
+              // 🔍 Campo de búsqueda
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: TextField(
-                  controller: _destinoController,
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    hintText: "¿A dónde quieres ir?",
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: Colors.redAccent,
-                    ),
-                    suffixIcon: _destinoController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close, color: Colors.grey),
-                            onPressed: () {
-                              _destinoController.clear();
-                              setState(() => _resultados = []);
-                            },
-                          )
-                        : null,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      borderSide: const BorderSide(
-                        color: Colors.redAccent,
-                        width: 1,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(25),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
                       ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      borderSide: const BorderSide(
+                    ],
+                  ),
+                  child: TextField(
+                    controller: _destinoController,
+                    onChanged: _buscarLugar,
+                    decoration: InputDecoration(
+                      hintText: "¿A dónde quieres ir?",
+                      hintStyle: const TextStyle(color: Colors.grey),
+                      prefixIcon: const Icon(
+                        Icons.search,
                         color: Colors.redAccent,
-                        width: 1,
                       ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      borderSide: const BorderSide(
-                        color: Colors.redAccent,
-                        width: 2,
+                      suffixIcon: _destinoController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close, color: Colors.grey),
+                              onPressed: () {
+                                _destinoController.clear();
+                                setState(() => _resultados = []);
+                              },
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
                       ),
                     ),
                   ),
-                  onChanged: _buscarLugar,
+                ),
+              ),
+
+              const SizedBox(height: 15),
+
+              // 🔸 Botón buscar punto en el mapa
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: InkWell(
+                  onTap: () async {
+                    final resultado = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const SeleccionarPuntoMapaPantalla(),
+                      ),
+                    );
+                    if (resultado != null) Navigator.pop(context, resultado);
+                  },
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFE4E8),
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: const [
+                        Icon(Icons.map_rounded, color: Colors.redAccent),
+                        SizedBox(width: 8),
+                        Text(
+                          "Buscar punto en el mapa",
+                          style: TextStyle(
+                            color: Colors.redAccent,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
 
@@ -193,13 +265,14 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
                       )
                     : _resultados.isEmpty
                     ? _sinResultados()
-                    : ListView(
-                        physics: const BouncingScrollPhysics(),
-                        children: [
-                          _opcionBuscarMapa(),
-                          const Divider(thickness: 1),
-                          ..._resultados.map((lugar) => _tarjetaLugar(lugar)),
-                        ],
+                    : FadeTransition(
+                        opacity: _fadeAnim,
+                        child: ListView.builder(
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: _resultados.length,
+                          itemBuilder: (context, i) =>
+                              _tarjetaLugar(_resultados[i]),
+                        ),
                       ),
               ),
             ],
@@ -230,40 +303,11 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
     );
   }
 
-  // 🔸 Botón para buscar punto en el mapa
-  Widget _opcionBuscarMapa() {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: const BoxDecoration(
-          color: Color(0xFFFFE4E8),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.map_rounded, color: Colors.redAccent),
-      ),
-      title: const Text(
-        '📍 Buscar punto en el mapa',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      onTap: () async {
-        final resultado = await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const SeleccionarPuntoMapaPantalla(),
-          ),
-        );
-
-        if (resultado != null) {
-          Navigator.pop(context, resultado);
-        }
-      },
-    );
-  }
-
   // 🔸 Tarjeta para cada lugar
   Widget _tarjetaLugar(dynamic lugar) {
     return InkWell(
       onTap: () => _obtenerDetalles(lugar['place_id'], lugar['description']),
+      splashColor: Colors.redAccent.withOpacity(0.1),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         padding: const EdgeInsets.all(12),
@@ -272,16 +316,27 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.1),
-              blurRadius: 8,
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 6,
               offset: const Offset(0, 3),
             ),
           ],
         ),
         child: Row(
           children: [
-            const Icon(Icons.place_rounded, color: Colors.redAccent, size: 28),
-            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: Color(0xFFFFF2F4),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.place_rounded,
+                color: Colors.redAccent,
+                size: 26,
+              ),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,12 +346,13 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla> {
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
+                      color: Colors.black87,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     lugar['structured_formatting']['secondary_text'] ?? '',
-                    style: TextStyle(color: Colors.grey[700], fontSize: 13),
+                    style: const TextStyle(color: Colors.grey, fontSize: 13),
                   ),
                 ],
               ),

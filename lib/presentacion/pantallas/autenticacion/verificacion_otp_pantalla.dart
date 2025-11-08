@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../../servicios/api_autenticacion.dart';
-import '../../../modelos/login_respuesta.dart';
+import '../../../servicios/sesion_servicio.dart';
+import '../../../proveedores/usuario_proveedor.dart';
 
-class VerificacionOtpPantalla extends StatefulWidget {
+class VerificacionOtpPantalla extends ConsumerStatefulWidget {
   final String correo;
   final String telefono;
 
@@ -15,22 +16,29 @@ class VerificacionOtpPantalla extends StatefulWidget {
   });
 
   @override
-  State<VerificacionOtpPantalla> createState() =>
+  ConsumerState<VerificacionOtpPantalla> createState() =>
       _VerificacionOtpPantallaState();
 }
 
-class _VerificacionOtpPantallaState extends State<VerificacionOtpPantalla> {
+class _VerificacionOtpPantallaState
+    extends ConsumerState<VerificacionOtpPantalla> {
   final _codigoController = TextEditingController();
+  final _nombreController = TextEditingController();
+  final _apellidoController = TextEditingController();
   bool _cargando = false;
 
   @override
   void dispose() {
     _codigoController.dispose();
+    _nombreController.dispose();
+    _apellidoController.dispose();
     super.dispose();
   }
 
   Future<void> _verificarCodigo() async {
     final codigo = _codigoController.text.trim();
+    final nombre = _nombreController.text.trim();
+    final apellido = _apellidoController.text.trim();
 
     if (codigo.isEmpty || codigo.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -41,179 +49,285 @@ class _VerificacionOtpPantallaState extends State<VerificacionOtpPantalla> {
 
     setState(() => _cargando = true);
 
-    final LoginRespuesta? respuesta = await ApiAutenticacion.verificarOtp(
+    // ✅ Enviar también nombre y apellido al backend
+    final respuesta = await ApiAutenticacion.verificarOtp(
       widget.correo,
       widget.telefono,
       codigo,
+      nombre: nombre,
+      apellido: apellido,
     );
 
     setState(() => _cargando = false);
 
     if (respuesta != null) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('token', respuesta.token);
-      await prefs.setString('usuarioEmail', respuesta.usuario.email);
-      await prefs.setString('usuarioRol', respuesta.usuario.roles.join(','));
+      // ✅ Guardar sesión completa con datos actualizados
+      await SesionServicio.guardarSesion(
+        token: respuesta.token,
+        email: respuesta.usuario.email,
+        rol: (respuesta.usuario.roles.isNotEmpty)
+            ? respuesta.usuario.roles.first
+            : 'Cliente',
+        nombre: respuesta.usuario.nombre ?? nombre,
+        apellido: respuesta.usuario.apellido ?? apellido,
+        telefono: respuesta.usuario.telefono ?? widget.telefono,
+      );
+
+      // ✅ Actualizar Provider global (para que el menú muestre nombre/apellido)
+      ref
+          .read(usuarioProveedor.notifier)
+          .establecerUsuario(
+            respuesta.usuario.copyWith(
+              nombre: nombre,
+              apellido: apellido,
+              telefono: widget.telefono,
+            ),
+            token: respuesta.token,
+          );
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('✅ Verificación exitosa')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Verificación exitosa'),
+          backgroundColor: Colors.green,
+        ),
+      );
 
       context.go('/inicio');
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('❌ Código incorrecto o expirado')),
+        const SnackBar(
+          content: Text('❌ Código incorrecto o expirado'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final ancho = MediaQuery.of(context).size.width;
+    final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        foregroundColor: Colors.black,
-        title: const Text(
-          'Verificación OTP',
-          style: TextStyle(fontWeight: FontWeight.bold),
+      body: Container(
+        width: double.infinity,
+        height: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFFFF0F3), Color(0xFFFFE2E9)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const SizedBox(height: 30),
-
-              const Icon(
-                Icons.mark_email_read_outlined,
-                color: Color(0xFFFF3366),
-                size: 80,
-              ),
-              const SizedBox(height: 20),
-
-              const Text(
-                "Introduce el código de verificación",
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-
-              Text(
-                "Enviado al correo:",
-                style: TextStyle(color: Colors.grey[600], fontSize: 15),
-                textAlign: TextAlign.center,
-              ),
-              Text(
-                widget.correo,
-                style: const TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w600,
-                ),
-                textAlign: TextAlign.center,
-              ),
-
-              const SizedBox(height: 40),
-
-              Container(
-                width: MediaQuery.of(context).size.width * 0.6,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: const Color(0xFFFF3366),
-                    width: 1.5,
-                  ),
-                ),
-                child: TextField(
-                  controller: _codigoController,
-                  keyboardType: TextInputType.number,
-                  textAlign: TextAlign.center,
-                  maxLength: 6,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    letterSpacing: 10,
-                    color: Colors.black87,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '••••••',
-                    hintStyle: TextStyle(
-                      fontSize: 28,
-                      letterSpacing: 10,
-                      color: Colors.black26,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // 🔹 Logotipo o ícono principal
+                  Hero(
+                    tag: 'logo_yago',
+                    child: Image.asset(
+                      'assets/images/logotipo.png',
+                      width: size.width * 0.45,
                     ),
-                    border: InputBorder.none,
                   ),
-                ),
-              ),
+                  const SizedBox(height: 25),
 
-              const SizedBox(height: 40),
-
-              SizedBox(
-                width: double.infinity,
-                height: 55,
-                child: ElevatedButton(
-                  onPressed: _cargando ? null : _verificarCodigo,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF3366),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                  const Text(
+                    "Verificación de identidad",
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                      letterSpacing: 0.5,
                     ),
-                    elevation: 3,
+                    textAlign: TextAlign.center,
                   ),
-                  child: _cargando
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text(
-                          'Verificar código',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                  const SizedBox(height: 8),
+
+                  Text(
+                    "Hemos enviado un código al correo:",
+                    style: TextStyle(color: Colors.grey[700]),
+                    textAlign: TextAlign.center,
+                  ),
+                  Text(
+                    widget.correo,
+                    style: const TextStyle(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  // 🩷 Tarjeta principal
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.08),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        // Campo Nombre
+                        TextField(
+                          controller: _nombreController,
+                          decoration: InputDecoration(
+                            labelText: 'Nombre',
+                            prefixIcon: const Icon(
+                              Icons.person_outline,
+                              color: Color(0xFFFF3366),
+                            ),
+                            filled: true,
+                            fillColor: Colors.grey[50],
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            focusedBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(
+                                color: Color(0xFFFF3366),
+                                width: 1.8,
+                              ),
+                            ),
                           ),
                         ),
-                ),
-              ),
+                        const SizedBox(height: 15),
 
-              const SizedBox(height: 20),
+                        // Campo Apellido
+                        TextField(
+                          controller: _apellidoController,
+                          decoration: InputDecoration(
+                            labelText: 'Apellido',
+                            prefixIcon: const Icon(
+                              Icons.person_outline,
+                              color: Color(0xFFFF3366),
+                            ),
+                            filled: true,
+                            fillColor: Colors.grey[50],
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            focusedBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(
+                                color: Color(0xFFFF3366),
+                                width: 1.8,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 25),
 
-              TextButton(
-                onPressed: _cargando
-                    ? null
-                    : () {
-                        context.go('/telefono');
-                      },
-                child: const Text(
-                  "¿No recibiste el código? Reenviar",
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 15,
+                        // Campo OTP
+                        Container(
+                          width: size.width * 0.6,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFFF3366),
+                              width: 1.8,
+                            ),
+                          ),
+                          child: TextField(
+                            controller: _codigoController,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            maxLength: 6,
+                            style: const TextStyle(
+                              fontSize: 28,
+                              letterSpacing: 10,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            decoration: const InputDecoration(
+                              counterText: '',
+                              hintText: '••••••',
+                              hintStyle: TextStyle(
+                                fontSize: 28,
+                                letterSpacing: 10,
+                                color: Colors.black26,
+                              ),
+                              border: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+
+                        // Botón verificar
+                        SizedBox(
+                          width: double.infinity,
+                          height: 55,
+                          child: ElevatedButton(
+                            onPressed: _cargando ? null : _verificarCodigo,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFF3366),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              elevation: 5,
+                            ),
+                            child: _cargando
+                                ? const CircularProgressIndicator(
+                                    color: Colors.white,
+                                  )
+                                : const Text(
+                                    'Verificar código',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
 
-              const SizedBox(height: 30),
+                  const SizedBox(height: 30),
 
-              const Text(
-                "YA!GO 2025 © Todos los derechos reservados",
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-                textAlign: TextAlign.center,
+                  // Reenviar
+                  TextButton(
+                    onPressed: _cargando
+                        ? null
+                        : () {
+                            context.go('/telefono');
+                          },
+                    child: const Text(
+                      "¿No recibiste el código? Reenviar",
+                      style: TextStyle(
+                        color: Colors.black87,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  const Text(
+                    "YA!GO 2025 © Todos los derechos reservados",
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-            ],
+            ),
           ),
         ),
       ),

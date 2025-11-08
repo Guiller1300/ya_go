@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import '../modelos/login_respuesta.dart';
 
 class ApiAutenticacion {
+  // 🔹 Base URL centralizada
   static const String _baseUrl = 'http://192.168.0.12:5197/api/auth';
 
   // ================================
@@ -10,17 +11,24 @@ class ApiAutenticacion {
   // ================================
   static Future<bool> enviarOtpPorCorreo(String correo, String telefono) async {
     final url = Uri.parse('$_baseUrl/enviar-otp-correo');
-    final respuesta = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'correo': correo, 'telefono': telefono}),
-    );
+    final body = {'correo': correo, 'telefono': telefono};
 
-    if (respuesta.statusCode == 200) {
-      print('[OK] Código enviado a $correo');
-      return true;
-    } else {
-      print('[ERROR] No se pudo enviar el código: ${respuesta.body}');
+    try {
+      final r = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (r.statusCode == 200) {
+        print('[OK] Código enviado a $correo');
+        return true;
+      } else {
+        print('[ERROR] No se pudo enviar el código: ${r.body}');
+        return false;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en enviarOtpPorCorreo: $e');
       return false;
     }
   }
@@ -31,25 +39,36 @@ class ApiAutenticacion {
   static Future<LoginRespuesta?> verificarOtp(
     String correo,
     String telefono,
-    String codigo,
-  ) async {
+    String codigo, {
+    String? nombre,
+    String? apellido,
+  }) async {
     final url = Uri.parse('$_baseUrl/verificar-otp');
-    final respuesta = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'correo': correo,
-        'telefono': telefono,
-        'codigo': codigo,
-      }),
-    );
+    final body = {
+      'correo': correo,
+      'telefono': telefono,
+      'codigo': codigo,
+      if (nombre != null && nombre.isNotEmpty) 'nombre': nombre,
+      if (apellido != null && apellido.isNotEmpty) 'apellido': apellido,
+    };
 
-    if (respuesta.statusCode == 200) {
-      final data = jsonDecode(respuesta.body);
-      print('[OK] Sesión iniciada correctamente');
-      return LoginRespuesta.fromJson(data);
-    } else {
-      print('[ERROR] Código inválido o expirado: ${respuesta.body}');
+    try {
+      final r = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (r.statusCode == 200) {
+        final data = jsonDecode(r.body);
+        print('[OK] Sesión iniciada correctamente');
+        return LoginRespuesta.fromJson(data);
+      } else {
+        print('[ERROR] Código inválido o expirado: ${r.body}');
+        return null;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en verificarOtp: $e');
       return null;
     }
   }
@@ -59,28 +78,67 @@ class ApiAutenticacion {
   // ================================
   static Future<LoginRespuesta?> loginConGoogle(String idToken) async {
     final url = Uri.parse('$_baseUrl/login/google');
-    final respuesta = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'idToken': idToken}),
-    );
+    final body = {'idToken': idToken};
 
-    if (respuesta.statusCode == 200) {
-      final data = jsonDecode(respuesta.body);
-      print('[OK] Login con Google exitoso');
-      return LoginRespuesta.fromJson(data);
-    } else {
-      print('[ERROR] Falló el login con Google: ${respuesta.body}');
+    try {
+      final r = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (r.statusCode == 200) {
+        final data = jsonDecode(r.body);
+        print('[OK] Login con Google exitoso');
+        return LoginRespuesta.fromJson(data);
+      } else {
+        print('[ERROR] Falló el login con Google: ${r.body}');
+        return null;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en loginConGoogle: $e');
       return null;
     }
   }
 
   // ================================
-  // 4️⃣ Logout
+  // 4️⃣ Actualizar teléfono
+  // ================================
+  static Future<bool> actualizarTelefono(String email, String telefono) async {
+    final url = Uri.parse('$_baseUrl/actualizar-telefono');
+    final body = {'email': email, 'telefono': telefono};
+
+    try {
+      final r = await http.put(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (r.statusCode == 200) {
+        print('[OK] Teléfono actualizado correctamente');
+        return true;
+      } else {
+        print('[ERROR] No se pudo actualizar el teléfono: ${r.body}');
+        return false;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en actualizarTelefono: $e');
+      return false;
+    }
+  }
+
+  // ================================
+  // 5️⃣ Logout
   // ================================
   static Future<void> logout() async {
     final url = Uri.parse('$_baseUrl/logout');
-    await http.post(url);
-    print('[INFO] Sesión cerrada en servidor');
+
+    try {
+      await http.post(url);
+      print('[INFO] Sesión cerrada en servidor');
+    } catch (e) {
+      print('[EXCEPCIÓN] Error al cerrar sesión: $e');
+    }
   }
 }

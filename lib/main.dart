@@ -12,6 +12,7 @@ import 'presentacion/pantallas/autenticacion/login_opciones_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/telefono_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/verificacion_otp_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/splash_pantalla.dart';
+import 'presentacion/pantallas/autenticacion/completar_datos_pantalla.dart';
 
 // Cliente
 import 'presentacion/pantallas/cliente/inicio_pantalla.dart';
@@ -32,24 +33,41 @@ void main() async {
 // ====================
 
 final _router = GoRouter(
-  // 🔹 Inicia en Splash
   initialLocation: '/splash',
   routes: [
-    // 🕓 Splash (verifica sesión automáticamente)
     GoRoute(
       path: '/splash',
       builder: (context, state) => const SplashPantalla(),
     ),
 
-    // 🔐 Login / OTP
+    // 🔐 Pantalla con opciones: OTP (correo+tel) y Google
     GoRoute(
       path: '/inicio_sesion',
-      builder: (context, state) => const InicioSesionPantalla(),
+      builder: (context, state) => const LoginOpcionesPantalla(),
     ),
+    // 📱 Completar datos después de login con Google
+    GoRoute(
+      path: '/completar_datos',
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+
+        return CompletarDatosPantalla(
+          token: extra?['token'] ?? '',
+          email: extra?['email'] ?? '',
+          nombre: extra?['nombre'],
+          apellido: extra?['apellido'],
+          rol: extra?['rol'],
+        );
+      },
+    ),
+
+    // 🔑 Telefono
     GoRoute(
       path: '/telefono',
       builder: (context, state) => const TelefonoPantalla(),
     ),
+
+    // OTP: verificación
     GoRoute(
       path: '/verificar_otp',
       builder: (context, state) {
@@ -72,7 +90,15 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/seleccionar_punto_mapa',
-      builder: (context, state) => const SeleccionarPuntoMapaPantalla(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+
+        return SeleccionarPuntoMapaPantalla(
+          latInicial: extra?['lat'],
+          lngInicial: extra?['lng'],
+          direccionInicial: extra?['direccion'],
+        );
+      },
     ),
     GoRoute(
       path: '/resumen_viaje',
@@ -86,8 +112,6 @@ final _router = GoRouter(
         );
       },
     ),
-
-    // 📊 Otras pantallas
   ],
 );
 

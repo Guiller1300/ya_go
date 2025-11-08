@@ -6,7 +6,16 @@ import 'package:geocoding/geocoding.dart';
 import 'package:go_router/go_router.dart';
 
 class SeleccionarPuntoMapaPantalla extends StatefulWidget {
-  const SeleccionarPuntoMapaPantalla({super.key});
+  final double? latInicial;
+  final double? lngInicial;
+  final String? direccionInicial;
+
+  const SeleccionarPuntoMapaPantalla({
+    super.key,
+    this.latInicial,
+    this.lngInicial,
+    this.direccionInicial,
+  });
 
   @override
   State<SeleccionarPuntoMapaPantalla> createState() =>
@@ -14,22 +23,54 @@ class SeleccionarPuntoMapaPantalla extends StatefulWidget {
 }
 
 class _SeleccionarPuntoMapaPantallaState
-    extends State<SeleccionarPuntoMapaPantalla> {
+    extends State<SeleccionarPuntoMapaPantalla>
+    with SingleTickerProviderStateMixin {
   final Completer<GoogleMapController> _mapController = Completer();
   LatLng _posicionInicial = const LatLng(12.136389, -86.251389);
-  bool _cargandoUbicacion = true;
   LatLng? _puntoSeleccionado;
+  bool _cargandoUbicacion = true;
   String _direccionActual = "Mové el mapa para elegir un punto";
 
   Timer? _debounce;
   double _zoomActual = 16;
 
+  late AnimationController _animController;
+  late Animation<double> _animSalto;
+
   @override
   void initState() {
     super.initState();
-    _obtenerUbicacion();
+
+    // 🎞️ Configuración de animación del marcador
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    )..repeat(reverse: true);
+
+    _animSalto = Tween<double>(
+      begin: 0,
+      end: -12,
+    ).chain(CurveTween(curve: Curves.easeInOut)).animate(_animController);
+
+    // ✅ Si vienen coordenadas desde la pantalla anterior
+    if (widget.latInicial != null && widget.lngInicial != null) {
+      _posicionInicial = LatLng(widget.latInicial!, widget.lngInicial!);
+      _puntoSeleccionado = _posicionInicial;
+      _direccionActual = widget.direccionInicial ?? 'Punto seleccionado';
+      _cargandoUbicacion = false;
+    } else {
+      _obtenerUbicacion();
+    }
   }
 
+  @override
+  void dispose() {
+    _animController.dispose();
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  // 📍 Obtener ubicación actual si no viene desde inicio
   Future<void> _obtenerUbicacion() async {
     bool servicioHabilitado = await Geolocator.isLocationServiceEnabled();
     if (!servicioHabilitado) return;
@@ -45,8 +86,8 @@ class _SeleccionarPuntoMapaPantallaState
     final posicion = await Geolocator.getCurrentPosition();
     setState(() {
       _posicionInicial = LatLng(posicion.latitude, posicion.longitude);
-      _cargandoUbicacion = false;
       _puntoSeleccionado = _posicionInicial;
+      _cargandoUbicacion = false;
     });
 
     final controller = await _mapController.future;
@@ -54,6 +95,7 @@ class _SeleccionarPuntoMapaPantallaState
     _actualizarDireccion(_posicionInicial);
   }
 
+  // 🏷️ Convertir coordenadas a dirección
   Future<void> _actualizarDireccion(LatLng pos) async {
     try {
       final marks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
@@ -71,6 +113,7 @@ class _SeleccionarPuntoMapaPantallaState
     }
   }
 
+  // 🔁 Centrar en mi ubicación
   Future<void> _centrarEnMiUbicacion() async {
     final posicion = await Geolocator.getCurrentPosition();
     final controller = await _mapController.future;
@@ -82,6 +125,7 @@ class _SeleccionarPuntoMapaPantallaState
     _actualizarDireccion(nuevaPos);
   }
 
+  // 🧭 Orientar el mapa al norte
   Future<void> _orientarAlNorte() async {
     final controller = await _mapController.future;
     final center = _puntoSeleccionado ?? _posicionInicial;
@@ -101,6 +145,7 @@ class _SeleccionarPuntoMapaPantallaState
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
+        alignment: Alignment.center,
         children: [
           _cargandoUbicacion
               ? const Center(
@@ -120,8 +165,6 @@ class _SeleccionarPuntoMapaPantallaState
                   onCameraMove: (pos) {
                     _puntoSeleccionado = pos.target;
                     _zoomActual = pos.zoom;
-
-                    // debounce
                     _debounce?.cancel();
                     _debounce = Timer(const Duration(milliseconds: 350), () {
                       if (_puntoSeleccionado != null && _zoomActual >= 15) {
@@ -129,23 +172,25 @@ class _SeleccionarPuntoMapaPantallaState
                       }
                     });
                   },
-                  onCameraIdle: () {
-                    if (_puntoSeleccionado != null && _zoomActual >= 15) {
-                      _actualizarDireccion(_puntoSeleccionado!);
-                    }
-                  },
                 ),
 
-          // 📍 Marcador central
-          const Center(
-            child: Icon(
+          // 📍 Marcador animado (rebote)
+          AnimatedBuilder(
+            animation: _animSalto,
+            builder: (context, child) {
+              return Transform.translate(
+                offset: Offset(0, _animSalto.value),
+                child: child,
+              );
+            },
+            child: const Icon(
               Icons.location_on_rounded,
               color: Colors.redAccent,
-              size: 55,
+              size: 60,
               shadows: [
                 Shadow(
                   color: Colors.black26,
-                  blurRadius: 10,
+                  blurRadius: 8,
                   offset: Offset(0, 3),
                 ),
               ],
@@ -214,53 +259,16 @@ class _SeleccionarPuntoMapaPantallaState
           Positioned(
             bottom: 140,
             right: 16,
-            child: GestureDetector(
-              onTap: _centrarEnMiUbicacion,
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.grey.shade300),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 5,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.my_location, color: Colors.blueAccent),
-              ),
-            ),
+            child: _botonCircular(Icons.my_location, _centrarEnMiUbicacion),
           ),
 
           // 🧭 Botón orientar al norte
           Positioned(
             bottom: 90,
             right: 16,
-            child: GestureDetector(
-              onTap: _orientarAlNorte,
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.grey.shade300),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 5,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.explore, color: Colors.blueAccent),
-              ),
-            ),
+            child: _botonCircular(Icons.explore, _orientarAlNorte),
           ),
 
-          // 🚕 Botón confirmar viaje
           // 🚕 Botón confirmar viaje
           Positioned(
             bottom: 35,
@@ -278,6 +286,7 @@ class _SeleccionarPuntoMapaPantallaState
                       'origenLng': posicionActual.longitude,
                       'destinoLat': _puntoSeleccionado!.latitude,
                       'destinoLng': _puntoSeleccionado!.longitude,
+                      'direccionDestino': _direccionActual,
                     },
                   );
                 }
@@ -325,4 +334,25 @@ class _SeleccionarPuntoMapaPantallaState
       ),
     );
   }
+
+  // 🎯 Botón circular reutilizable
+  Widget _botonCircular(IconData icono, VoidCallback accion) => GestureDetector(
+    onTap: accion,
+    child: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.grey.shade300),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black12,
+            blurRadius: 5,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Icon(icono, color: Colors.redAccent),
+    ),
+  );
 }

@@ -1,132 +1,160 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-//import '../../servicios/api_autenticacion.dart';
 import '../../../servicios/google_auth_servicio.dart';
+import '../../../proveedores/usuario_proveedor.dart';
 
-class InicioSesionPantalla extends StatefulWidget {
-  const InicioSesionPantalla({super.key});
+class LoginOpcionesPantalla extends ConsumerStatefulWidget {
+  const LoginOpcionesPantalla({super.key});
 
   @override
-  State<InicioSesionPantalla> createState() => _InicioSesionPantallaState();
+  ConsumerState<LoginOpcionesPantalla> createState() =>
+      _LoginOpcionesPantallaState();
 }
 
-class _InicioSesionPantallaState extends State<InicioSesionPantalla> {
+class _LoginOpcionesPantallaState extends ConsumerState<LoginOpcionesPantalla> {
   bool _cargando = false;
 
-  void _continuarConCorreo() {
-    context.go('/telefono');
-  }
-
-  void _continuarConGoogle() async {
+  // 🔹 Iniciar sesión con Google (ya integrado con Riverpod)
+  Future<void> _iniciarConGoogle() async {
     setState(() => _cargando = true);
-
-    final respuesta = await GoogleAuthServicio.iniciarSesionConGoogle(context);
-
-    setState(() => _cargando = false);
-
-    if (respuesta != null) {
-      // Si la autenticación fue exitosa, podés guardar sesión o redirigir
-      ScaffoldMessenger.of(
+    try {
+      // 🔹 Inicia sesión con Google y recibe respuesta del backend
+      final respuesta = await GoogleAuthServicio.iniciarSesionConGoogle(
         context,
-      ).showSnackBar(const SnackBar(content: Text('✅ Bienvenido con Google')));
+        ref,
+      );
 
-      // Ejemplo: redirigir al inicio
-      context.go('/inicio');
+      if (respuesta == null) {
+        setState(() => _cargando = false);
+        return;
+      }
+
+      // 🔹 Guarda el usuario y token en almacenamiento seguro
+      ref
+          .read(usuarioProveedor.notifier)
+          .establecerUsuario(respuesta.usuario, token: respuesta.token);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Sesión iniciada correctamente'),
+            backgroundColor: Colors.green,
+          ),
+        );
+
+        // 🔹 Redirige a la pantalla de inicio
+        context.go('/inicio');
+      }
+    } catch (e) {
+      debugPrint('⚠️ Error al iniciar sesión con Google: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Error al iniciar sesión: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cargando = false);
     }
   }
 
-  /*void _continuarConGoogle() async {
-    setState(() => _cargando = true);
-
-    // Aquí más adelante integrarás el paquete google_sign_in
-    // y luego enviarás el idToken a ApiAutenticacion.loginConGoogle()
-
-    await Future.delayed(const Duration(seconds: 2)); // simula espera
-    setState(() => _cargando = false);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Login con Google aún no implementado")),
-    );
-  }*/
-
-  void _continuarConClave() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Inicio con clave no habilitado")),
-    );
-  }
+  void _continuarConCorreo() => context.go('/telefono');
 
   @override
   Widget build(BuildContext context) {
-    final alto = MediaQuery.of(context).size.height;
-    final ancho = MediaQuery.of(context).size.width;
+    final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // Logo principal
-                SizedBox(
-                  height: alto * 0.18,
-                  child: Image.asset(
-                    'assets/images/logotipo.png',
-                    fit: BoxFit.contain,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFFBE6EB), Color(0xFFF8EAF6)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 25),
+              child: Column(
+                children: [
+                  // LOGO
+                  Hero(
+                    tag: 'logo_yago',
+                    child: Image.asset(
+                      'assets/images/logotipo.png',
+                      width: size.width * 0.55,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 30),
+                  const SizedBox(height: 30),
 
-                const Text(
-                  "Bienvenido a YA!GO",
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                  const Text(
+                    "Bienvenido a",
+                    style: TextStyle(fontSize: 20, color: Colors.black54),
                   ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  "Solicita tu mototaxi fácil y rápido",
-                  style: TextStyle(fontSize: 16, color: Colors.grey),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 50),
+                  const Text(
+                    "YA!GO",
+                    style: TextStyle(
+                      fontSize: 44,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFE53935),
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 15),
 
-                // Botones principales
-                _botonAcceso(
-                  icono: Icons.mail_outline,
-                  texto: "Continuar con correo",
-                  colorFondo: Colors.black87,
-                  colorTexto: Colors.white,
-                  accion: _continuarConCorreo,
-                ),
-                const SizedBox(height: 15),
-                _botonAcceso(
-                  icono: Icons.account_circle_outlined,
-                  texto: "Continuar con Google",
-                  colorFondo: Colors.white,
-                  colorTexto: Colors.black87,
-                  borde: Colors.black54,
-                  accion: _continuarConGoogle,
-                ),
-                const SizedBox(height: 15),
-                _botonAcceso(
-                  icono: Icons.lock_outline,
-                  texto: "Continuar con clave de acceso",
-                  colorFondo: Colors.white,
-                  colorTexto: Colors.black87,
-                  borde: Colors.black26,
-                  accion: _continuarConClave,
-                ),
+                  const Text(
+                    "Tu mototaxi más cerca que nunca 🚗",
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: Colors.black54,
+                      height: 1.5,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 50),
 
-                const SizedBox(height: 40),
+                  // BOTONES PRINCIPALES
+                  _botonPrincipal(
+                    texto: "Continuar con Google",
+                    color: Colors.white,
+                    iconoPng: 'assets/icons/google.png',
+                    textoColor: Colors.black87,
+                    borde: Colors.black12,
+                    sombra: true,
+                    accion: _cargando ? null : _iniciarConGoogle,
+                  ),
+                  const SizedBox(height: 18),
+                  _botonPrincipal(
+                    texto: "Continuar con correo",
+                    color: const Color(0xFFE53935),
+                    iconoPng: 'assets/icons/mail.png',
+                    textoColor: Colors.white,
+                    sombra: true,
+                    accion: _cargando ? null : _continuarConCorreo,
+                  ),
 
-                if (_cargando)
-                  const CircularProgressIndicator(color: Colors.redAccent),
-              ],
+                  const SizedBox(height: 40),
+
+                  if (_cargando)
+                    const CircularProgressIndicator(color: Colors.redAccent),
+
+                  const SizedBox(height: 60),
+                  const Text(
+                    "YA!GO © 2025 — Todos los derechos reservados",
+                    style: TextStyle(
+                      color: Colors.black38,
+                      fontSize: 12,
+                      letterSpacing: 0.3,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -134,28 +162,47 @@ class _InicioSesionPantallaState extends State<InicioSesionPantalla> {
     );
   }
 
-  Widget _botonAcceso({
-    required IconData icono,
+  Widget _botonPrincipal({
     required String texto,
-    required Color colorFondo,
-    required Color colorTexto,
+    required Color color,
+    String? iconoPng,
+    required Color textoColor,
     Color? borde,
-    required VoidCallback accion,
+    bool sombra = false,
+    required VoidCallback? accion,
   }) {
-    return SizedBox(
-      width: double.infinity,
-      height: 55,
-      child: OutlinedButton.icon(
-        icon: Icon(icono, color: colorTexto, size: 24),
-        label: Text(texto, style: TextStyle(fontSize: 16, color: colorTexto)),
-        onPressed: accion,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: colorFondo,
-          side: borde != null
-              ? BorderSide(color: borde, width: 1.2)
-              : BorderSide.none,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 400),
+      opacity: _cargando ? 0.5 : 1.0,
+      child: SizedBox(
+        width: double.infinity,
+        height: 55,
+        child: ElevatedButton(
+          onPressed: accion,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: color,
+            elevation: sombra ? 5 : 0,
+            shadowColor: Colors.black26,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: borde != null ? BorderSide(color: borde) : BorderSide.none,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (iconoPng != null)
+                Image.asset(iconoPng, height: 24, width: 24),
+              const SizedBox(width: 12),
+              Text(
+                texto,
+                style: TextStyle(
+                  color: textoColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
       ),

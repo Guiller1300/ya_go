@@ -1,22 +1,42 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../modelos/usuario.dart'; // Asegúrate que apunta al archivo correcto
+import '../modelos/usuario.dart';
+import '../servicios/sesion_servicio.dart';
 
-// Provider de estado para el usuario autenticado
 final usuarioProveedor = StateNotifierProvider<UsuarioNotifier, Usuario?>((
   ref,
 ) {
-  return UsuarioNotifier();
+  final notifier = UsuarioNotifier();
+  notifier.cargarUsuario(); // Cargar datos guardados al iniciar
+  return notifier;
 });
 
 class UsuarioNotifier extends StateNotifier<Usuario?> {
   UsuarioNotifier() : super(null);
 
-  /// Guarda el usuario autenticado (objeto completo)
-  void establecerUsuario(Usuario usuario) {
-    state = usuario;
+  // 🧠 Cargar usuario desde el almacenamiento
+  Future<void> cargarUsuario() async {
+    final usuario = await SesionServicio.obtenerUsuario();
+    if (usuario != null) {
+      state = usuario;
+      print('👤 Usuario cargado: ${usuario.nombre ?? usuario.email}');
+    }
   }
 
-  /// Limpia la sesión (logout)
+  // 🔐 Guardar usuario + token
+  Future<void> establecerUsuario(Usuario usuario, {String? token}) async {
+    state = usuario;
+    await SesionServicio.guardarSesion(
+      token: token ?? '',
+      email: usuario.email,
+      rol: usuario.roles.isNotEmpty ? usuario.roles.first : 'Cliente',
+      nombre: usuario.nombre,
+      apellido: usuario.apellido,
+      telefono: usuario.telefono,
+    );
+    print('💾 Usuario guardado: ${usuario.nombre ?? usuario.email}');
+  }
+
+  // 🚪 Limpiar sesión
   void limpiarUsuario() {
     state = null;
   }
