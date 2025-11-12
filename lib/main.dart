@@ -20,6 +20,9 @@ import 'presentacion/pantallas/cliente/inicio_pantalla.dart';
 import 'presentacion/pantallas/cliente/busqueda_destino_pantalla.dart';
 import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
 import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
+import 'presentacion/pantallas/cliente/viaje_en_progreso_pantalla.dart';
+import 'proveedores/estado_viaje_proveedor.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // ====================
 // FUNCIÓN PRINCIPAL
@@ -121,6 +124,20 @@ final _router = GoRouter(
         );
       },
     ),
+    GoRoute(
+      path: '/viaje_en_progreso',
+      builder: (context, state) {
+        final args = state.extra as Map?;
+        return ViajeEnProgresoPantalla(
+          idViaje: args?['idViaje'] ?? 0,
+          origenLat: args?['origenLat'] ?? 0.0,
+          origenLng: args?['origenLng'] ?? 0.0,
+          destinoLat: args?['destinoLat'] ?? 0.0,
+          destinoLng: args?['destinoLng'] ?? 0.0,
+          costo: args?['costo'] ?? 0.0,
+        );
+      },
+    ),
   ],
 );
 
@@ -142,6 +159,92 @@ class YaGo3App extends StatelessWidget {
         fontFamily: 'Segoe UI',
       ),
       routerConfig: _router,
+      builder: (context, child) {
+        return Consumer(builder: (context, ref, _) {
+          final estado = ref.watch(estadoViajeProvider);
+          return Stack(
+            children: [
+              if (child != null) child,
+              if (estado.esperando && estado.mostrarOverlay)
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 16,
+                  child: SafeArea(
+                    minimum: const EdgeInsets.only(bottom: 16),
+                    child: GestureDetector(
+                      onTap: () {
+                        _router.push('/viaje_en_progreso', extra: {
+                          'idViaje': estado.idViaje ?? 0,
+                          'origenLat': estado.origenLat ?? 0.0,
+                          'origenLng': estado.origenLng ?? 0.0,
+                          'destinoLat': estado.destinoLat ?? 0.0,
+                          'destinoLng': estado.destinoLng ?? 0.0,
+                          'costo': estado.costo ?? 0.0,
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFF6C6C), Color(0xFFE91E63)],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 10, offset: const Offset(0, 4)),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.timelapse_rounded, color: Colors.white),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Text(
+                                    'Esperando conductor',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Tocar para volver al viaje',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white70,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.2),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        });
+      },
     );
   }
 }
