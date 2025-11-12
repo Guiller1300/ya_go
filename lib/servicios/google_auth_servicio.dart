@@ -6,14 +6,16 @@ import 'api_autenticacion.dart';
 import '../modelos/login_respuesta.dart';
 import 'sesion_servicio.dart';
 import '../proveedores/usuario_proveedor.dart';
+import '../configuracion/app_config.dart';
+// ===============================
 
 class GoogleAuthServicio {
   // ===============================
   // 🔐 Configuración del cliente Google
   // ===============================
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
-    serverClientId:
-        '598758686955-s14lbdksiaj3grf79d5uakgufjsuv3me.apps.googleusercontent.com',
+    /*serverClientId: '598758686955-s14lbdksiaj3grf79d5uakgufjsuv3me.apps.googleusercontent.com',*/
+    serverClientId: AppConfig.googleClientId,
   );
 
   // ===============================

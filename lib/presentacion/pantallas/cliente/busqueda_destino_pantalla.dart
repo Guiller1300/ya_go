@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'seleccionar_punto_mapa_pantalla.dart';
+import '../../../configuracion/app_config.dart';
 
 class BusquedaDestinoPantalla extends StatefulWidget {
   const BusquedaDestinoPantalla({super.key});
@@ -20,7 +21,8 @@ class _BusquedaDestinoPantallaState extends State<BusquedaDestinoPantalla>
   bool _cargando = false;
   LatLng? _ubicacionActual;
 
-  final String _googleApiKey = "AIzaSyDEJgMZLeYf381t_ud8o8o0aVI2U9VaMj4";
+  //final String _googleApiKey = "AIzaSyDEJgMZLeYf381t_ud8o8o0aVI2U9VaMj4";
+  final String _googleApiKey = AppConfig.googleMapsApiKey;
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;

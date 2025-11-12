@@ -10,6 +10,7 @@ import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import 'package:go_router/go_router.dart';
 import '../../../servicios/api_viajes.dart';
 import '../../../modelos/viaje_model.dart';
+import '../../../configuracion/app_config.dart';
 
 class ResumenViajePantalla extends StatefulWidget {
   final double? origenLat;
@@ -35,7 +36,8 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
   final Set<Polyline> _rutas = {};
   final PolylinePoints _polylinePoints = PolylinePoints();
 
-  static const _apiKey = "AIzaSyDEJgMZLeYf381t_ud8o8o0aVI2U9VaMj4";
+  //static const _apiKey = "AIzaSyDEJgMZLeYf381t_ud8o8o0aVI2U9VaMj4";
+  final String _apiKey = AppConfig.googleMapsApiKey;
   LatLng? origen;
   LatLng? destino;
 

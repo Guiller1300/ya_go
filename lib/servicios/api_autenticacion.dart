@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../modelos/login_respuesta.dart';
+import '../configuracion/app_config.dart';
 
 class ApiAutenticacion {
   // 🔹 Base URL centralizada
-  static const String _baseUrl = 'http://192.168.0.12:5197/api/auth';
+  //  static const String _baseUrl = 'http://192.168.0.12:5197/api/auth';
+  static final String _baseUrl = '${AppConfig.apiBaseUrl}/auth';
 
   // ================================
   // 1️⃣ Enviar OTP por correo

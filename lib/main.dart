@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart'; // 👈 agregado
 
 // ====================
 // IMPORTACIONES
@@ -20,11 +21,18 @@ import 'presentacion/pantallas/cliente/busqueda_destino_pantalla.dart';
 import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
 import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
 
-// Otras pantallas
+// ====================
+// FUNCIÓN PRINCIPAL
+// ====================
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await dotenv.load(fileName: ".env");
+
+  // Localización
   await initializeDateFormatting('es_ES', null);
+
   runApp(const ProviderScope(child: YaGo3App()));
 }
 
@@ -45,6 +53,7 @@ final _router = GoRouter(
       path: '/inicio_sesion',
       builder: (context, state) => const LoginOpcionesPantalla(),
     ),
+
     // 📱 Completar datos después de login con Google
     GoRoute(
       path: '/completar_datos',
@@ -61,7 +70,7 @@ final _router = GoRouter(
       },
     ),
 
-    // 🔑 Telefono
+    // 🔑 Teléfono
     GoRoute(
       path: '/telefono',
       builder: (context, state) => const TelefonoPantalla(),

@@ -4,11 +4,12 @@ import '../modelos/viaje_model.dart';
 import '../modelos/calificacion_model.dart';
 import 'sesion_servicio.dart';
 import 'package:flutter/material.dart';
+import '../configuracion/app_config.dart';
 
 class ApiViajes {
   // 🔹 Dirección base del backend
-  static const String _baseUrl = 'http://192.168.0.12:5197/api/viajes';
-
+  //static const String _baseUrl = 'http://192.168.0.12:5197/api/viajes';
+  static final String _baseUrl = '${AppConfig.apiBaseUrl}/viajes';
   // ============================================
   // 🚗 1️⃣ SOLICITAR VIAJE
   // ============================================
@@ -184,14 +185,14 @@ class ApiViajes {
       }
 
       if (response.statusCode == 401) {
-        print('⚠️ Token expirado o inválido.');
+        //print('⚠️ Token expirado o inválido.');
         return [];
       }
 
-      print('⚠️ Error al obtener viajes: ${response.statusCode}');
+      //print('⚠️ Error al obtener viajes: ${response.statusCode}');
       return [];
     } catch (e) {
-      print('⚠️ Error de conexión: $e');
+      //print('⚠️ Error de conexión: $e');
       return [];
     }
   }

@@ -80,7 +80,7 @@ class SesionServicio {
     }
   }
 
-  // 🧹 Solo limpiar local
+  // 🧹 Solo limpiar local para
   static Future<void> limpiarSesionLocal() async {
     await _storage.deleteAll();
     await GoogleAuthServicio.cerrarSesionGoogle();
