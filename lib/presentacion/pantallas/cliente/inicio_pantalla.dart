@@ -1,10 +1,12 @@
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'busqueda_destino_pantalla.dart';
+import '../../../proveedores/estado_viaje_proveedor.dart';
 import '../../widgets/menu_lateral_widget.dart';
 
 class InicioPantalla extends StatefulWidget {
@@ -185,20 +187,27 @@ class _InicioPantallaState extends State<InicioPantalla>
                       _obtenerDireccionDesdeLatLng(_posicionInicial),
                 ),
 
-          // 📍 Indicador de dirección
           Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
                 if (_buscandoDireccion)
-                  _buildDireccionCard("Obteniendo dirección...")
+                  Transform.translate(
+                    offset: const Offset(0, -60),
+                    child: _buildDireccionCard("Obteniendo dirección..."),
+                  )
                 else if (_direccionActual != null)
-                  _buildDireccionCard(_direccionActual!),
-                const SizedBox(height: 10),
-                const Icon(
-                  Icons.location_on,
-                  color: Colors.redAccent,
-                  size: 45,
+                  Transform.translate(
+                    offset: const Offset(0, -60),
+                    child: _buildDireccionCard(_direccionActual!),
+                  ),
+                Transform.translate(
+                  offset: const Offset(0, -22.5),
+                  child: const Icon(
+                    Icons.location_on,
+                    color: Colors.redAccent,
+                    size: 45,
+                  ),
                 ),
               ],
             ),
@@ -337,43 +346,49 @@ class _InicioPantallaState extends State<InicioPantalla>
             ),
           ),
           // 🚕 Botón “Solicitar viaje”
-          // 🚕 Botón “Solicitar viaje”
           Positioned(
             bottom: 90,
             left: 100,
             right: 100,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                context.push(
-                  '/seleccionar_punto_mapa',
-                  extra: {
-                    'lat': _posicionInicial.latitude,
-                    'lng': _posicionInicial.longitude,
-                    'direccion': _direccionActual,
-                  },
-                );
-              },
-              icon: const Icon(Icons.local_taxi, color: Colors.white, size: 18),
-              label: const Text(
-                'Solicitar viaje',
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+            child: Consumer(builder: (context, ref, _) {
+              final esperando = ref.watch(estadoViajeProvider).esperando;
+              return ElevatedButton.icon(
+                onPressed: esperando
+                    ? null
+                    : () async {
+                        final posicionActual = await Geolocator.getCurrentPosition();
+                        context.push(
+                          '/resumen_viaje',
+                          extra: {
+                            'origenLat': posicionActual.latitude,
+                            'origenLng': posicionActual.longitude,
+                            'destinoLat': _posicionInicial.latitude,
+                            'destinoLng': _posicionInicial.longitude,
+                          },
+                        );
+                      },
+                icon: const Icon(Icons.local_taxi, color: Colors.white, size: 18),
+                label: Text(
+                  esperando ? 'Esperando conductor…' : 'Solicitar viaje',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 15,
-                  vertical: 12,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: esperando ? Colors.grey : Colors.redAccent,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  elevation: 4,
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-                elevation: 4,
-              ),
-            ),
+              );
+            }),
           ),
 
           // 💬 Panel sugerencias

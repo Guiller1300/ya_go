@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
+import 'package:geocoding/geocoding.dart';
 
 // IMPORTS NUEVOS
 import 'package:go_router/go_router.dart';
 import '../../../servicios/api_viajes.dart';
+import '../../../proveedores/estado_viaje_proveedor.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../configuracion/app_config.dart';
 
@@ -40,6 +43,8 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
   final String _apiKey = AppConfig.googleMapsApiKey;
   LatLng? origen;
   LatLng? destino;
+  String? direccionOrigen;
+  String? direccionDestino;
 
   @override
   void initState() {
@@ -48,6 +53,7 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
       origen = LatLng(widget.origenLat!, widget.origenLng!);
       destino = LatLng(widget.destinoLat!, widget.destinoLng!);
       _cargarRuta();
+      _cargarDirecciones();
     }
   }
 
@@ -139,6 +145,43 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
       }
     } else {
       debugPrint("❌ Error HTTP: ${response.statusCode}");
+    }
+  }
+
+  Future<void> _cargarDirecciones() async {
+    if (origen != null) {
+      try {
+        final l = await placemarkFromCoordinates(origen!.latitude, origen!.longitude);
+        if (l.isNotEmpty) {
+          final p = l.first;
+          final partes = [
+            if ((p.street ?? '').isNotEmpty) p.street,
+            if ((p.subLocality ?? '').isNotEmpty) p.subLocality,
+            if ((p.locality ?? '').isNotEmpty) p.locality,
+          ];
+          final d = partes.join(', ');
+          if (d.isNotEmpty) {
+            setState(() => direccionOrigen = d);
+          }
+        }
+      } catch (_) {}
+    }
+    if (destino != null) {
+      try {
+        final l = await placemarkFromCoordinates(destino!.latitude, destino!.longitude);
+        if (l.isNotEmpty) {
+          final p = l.first;
+          final partes = [
+            if ((p.street ?? '').isNotEmpty) p.street,
+            if ((p.subLocality ?? '').isNotEmpty) p.subLocality,
+            if ((p.locality ?? '').isNotEmpty) p.locality,
+          ];
+        	final d = partes.join(', ');
+          if (d.isNotEmpty) {
+            setState(() => direccionDestino = d);
+          }
+        }
+      } catch (_) {}
     }
   }
 
@@ -244,13 +287,13 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
                         const Divider(height: 25, thickness: 1),
                         _infoRow(
                           'Origen',
-                          '${widget.origenLat}, ${widget.origenLng}',
+                          direccionOrigen ?? '${widget.origenLat}, ${widget.origenLng}',
                           Colors.green,
                         ),
                         const SizedBox(height: 6),
                         _infoRow(
                           'Destino',
-                          '${widget.destinoLat}, ${widget.destinoLng}',
+                          direccionDestino ?? '${widget.destinoLat}, ${widget.destinoLng}',
                           Colors.redAccent,
                         ),
                         const SizedBox(height: 18),
@@ -271,79 +314,102 @@ class _ResumenViajePantallaState extends State<ResumenViajePantalla> {
                   const Spacer(),
                   SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () async {
-                        if (widget.origenLat == null ||
-                            widget.destinoLat == null) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Coordenadas inválidas.'),
-                            ),
-                          );
-                          return;
-                        }
+                    child: Consumer(builder: (context, ref, _) {
+                      final esperando = ref.watch(estadoViajeProvider).esperando;
+                      return ElevatedButton.icon(
+                        onPressed: esperando
+                            ? null
+                            : () async {
+                              if (widget.origenLat == null ||
+                                  widget.destinoLat == null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Coordenadas inválidas.'),
+                                  ),
+                                );
+                                return;
+                              }
 
-                        showDialog(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.redAccent,
-                            ),
+                              showDialog(
+                                context: context,
+                                barrierDismissible: false,
+                                builder: (_) => const Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.redAccent,
+                                  ),
+                                ),
+                              );
+
+                              final viaje = Viaje(
+                                origenLat: widget.origenLat!,
+                                origenLng: widget.origenLng!,
+                                destinoLat: widget.destinoLat!,
+                                destinoLng: widget.destinoLng!,
+                                distanciaKm: distanciaKm,
+                                duracionMin: int.parse(tiempoMin),
+                                costo: costoRedondeado.toDouble(),
+                              );
+
+                              final resultado = await ApiViajes.solicitarViaje(viaje);
+
+                              if (context.mounted) Navigator.pop(context);
+
+                              if (resultado['exito']) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('✅ ${resultado['mensaje']}'),
+                                  ),
+                                );
+                                ref.read(estadoViajeProvider.notifier).iniciarEspera(
+                                      idViaje: resultado['idViaje'] ?? 0,
+                                      origenLat: widget.origenLat!,
+                                      origenLng: widget.origenLng!,
+                                      destinoLat: widget.destinoLat!,
+                                      destinoLng: widget.destinoLng!,
+                                      costo: costoRedondeado.toDouble(),
+                                    );
+                                context.push(
+                                  '/viaje_en_progreso',
+                                  extra: {
+                                    'idViaje': resultado['idViaje'] ?? 0,
+                                    'origenLat': widget.origenLat!,
+                                    'origenLng': widget.origenLng!,
+                                    'destinoLat': widget.destinoLat!,
+                                    'destinoLng': widget.destinoLng!,
+                                    'costo': costoRedondeado.toDouble(),
+                                  },
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('❌ ${resultado['mensaje']}'),
+                                    backgroundColor: Colors.redAccent,
+                                  ),
+                                );
+                              }
+                            },
+                        icon: const Icon(Icons.local_taxi, color: Colors.white),
+                        label: Text(
+                          esperando ? 'Esperando conductor…' : 'Solicitar viaje',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
                           ),
-                        );
-
-                        final viaje = Viaje(
-                          origenLat: widget.origenLat!,
-                          origenLng: widget.origenLng!,
-                          destinoLat: widget.destinoLat!,
-                          destinoLng: widget.destinoLng!,
-                          distanciaKm: distanciaKm,
-                          duracionMin: int.parse(tiempoMin),
-                          costo: costoRedondeado.toDouble(),
-                        );
-
-                        final resultado = await ApiViajes.solicitarViaje(viaje);
-
-                        if (context.mounted) Navigator.pop(context);
-
-                        if (resultado['exito']) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('✅ ${resultado['mensaje']}'),
-                            ),
-                          );
-                          context.go('/inicio');
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('❌ ${resultado['mensaje']}'),
-                              backgroundColor: Colors.redAccent,
-                            ),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.local_taxi, color: Colors.white),
-                      label: const Text(
-                        'Solicitar viaje',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
                         ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 40,
-                          vertical: 16,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: esperando ? Colors.grey : Colors.redAccent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 40,
+                            vertical: 16,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          elevation: 4,
                         ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        elevation: 4,
-                      ),
-                    ),
+                      );
+                    }),
                   ),
                 ],
               ),

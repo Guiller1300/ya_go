@@ -4,6 +4,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../proveedores/estado_viaje_proveedor.dart';
 
 class SeleccionarPuntoMapaPantalla extends StatefulWidget {
   final double? latInicial;
@@ -174,12 +176,11 @@ class _SeleccionarPuntoMapaPantallaState
                   },
                 ),
 
-          // 📍 Marcador animado (rebote)
           AnimatedBuilder(
             animation: _animSalto,
             builder: (context, child) {
               return Transform.translate(
-                offset: Offset(0, _animSalto.value),
+                offset: Offset(0, _animSalto.value - 30),
                 child: child,
               );
             },
@@ -274,61 +275,72 @@ class _SeleccionarPuntoMapaPantallaState
             bottom: 35,
             left: 110,
             right: 110,
-            child: GestureDetector(
-              onTap: () async {
-                if (_puntoSeleccionado == null) return;
-                final posicionActual = await Geolocator.getCurrentPosition();
-                if (context.mounted) {
-                  context.push(
-                    '/resumen_viaje',
-                    extra: {
-                      'origenLat': posicionActual.latitude,
-                      'origenLng': posicionActual.longitude,
-                      'destinoLat': _puntoSeleccionado!.latitude,
-                      'destinoLng': _puntoSeleccionado!.longitude,
-                      'direccionDestino': _direccionActual,
-                    },
-                  );
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 16,
-                ),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFF6C6C), Color(0xFFE91E63)],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
+            child: Consumer(builder: (context, ref, _) {
+              final esperando = ref.watch(estadoViajeProvider).esperando;
+              return GestureDetector(
+                onTap: esperando
+                    ? null
+                    : () async {
+                        if (_puntoSeleccionado == null) return;
+                        final posicionActual = await Geolocator.getCurrentPosition();
+                        if (context.mounted) {
+                          context.push(
+                            '/resumen_viaje',
+                            extra: {
+                              'origenLat': posicionActual.latitude,
+                              'origenLng': posicionActual.longitude,
+                              'destinoLat': _puntoSeleccionado!.latitude,
+                              'destinoLng': _puntoSeleccionado!.longitude,
+                              'direccionDestino': _direccionActual,
+                            },
+                          );
+                        }
+                      },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 16,
                   ),
-                  borderRadius: BorderRadius.circular(30),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.redAccent.withOpacity(0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.check_circle, color: Colors.white, size: 20),
-                    SizedBox(width: 6),
-                    Text(
-                      'Confirmar viaje',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
+                  decoration: BoxDecoration(
+                    gradient: esperando
+                        ? const LinearGradient(
+                            colors: [Colors.grey, Colors.grey],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          )
+                        : const LinearGradient(
+                            colors: [Color(0xFFFF6C6C), Color(0xFFE91E63)],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ),
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.redAccent.withOpacity(0.4),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.check_circle, color: Colors.white, size: 20),
+                      const SizedBox(width: 6),
+                      Text(
+                        esperando ? 'Esperando conductor…' : 'Confirmar viaje',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
           ),
         ],
       ),
