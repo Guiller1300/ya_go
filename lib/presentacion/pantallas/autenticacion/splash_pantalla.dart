@@ -45,7 +45,16 @@ class _SplashPantallaState extends ConsumerState<SplashPantalla>
       ref.read(usuarioProveedor.notifier).state = usuario;
 
       debugPrint('👤 Sesión detectada: ${usuario.nombre ?? usuario.email}');
-      context.go('/inicio');
+      debugPrint('🎭 Roles del usuario: ${usuario.roles}');
+
+      // Redirigir según el rol del usuario
+      if (usuario.roles.contains('Conductor')) {
+        debugPrint('🚗 Usuario es conductor, redirigiendo a /conductor/inicio');
+        context.go('/conductor/inicio');
+      } else {
+        debugPrint('👤 Usuario es cliente, redirigiendo a /inicio');
+        context.go('/inicio');
+      }
     } else {
       debugPrint('🚪 Sin sesión previa, redirigiendo al login...');
       context.go('/inicio_sesion');

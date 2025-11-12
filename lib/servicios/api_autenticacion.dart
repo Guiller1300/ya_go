@@ -131,7 +131,36 @@ class ApiAutenticacion {
   }
 
   // ================================
-  // 5️⃣ Logout
+  // 5️⃣ Login con email y contraseña (para conductores)
+  // ================================
+  static Future<LoginRespuesta?> loginConEmailPassword(
+      String email, String password) async {
+    final url = Uri.parse('$_baseUrl/login');
+    final body = {'email': email, 'password': password};
+
+    try {
+      final r = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (r.statusCode == 200) {
+        final data = jsonDecode(r.body);
+        print('[OK] Login exitoso');
+        return LoginRespuesta.fromJson(data);
+      } else {
+        print('[ERROR] Credenciales inválidas: ${r.body}');
+        return null;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en loginConEmailPassword: $e');
+      return null;
+    }
+  }
+
+  // ================================
+  // 6️⃣ Logout
   // ================================
   static Future<void> logout() async {
     final url = Uri.parse('$_baseUrl/logout');

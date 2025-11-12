@@ -207,45 +207,6 @@ class MenuLateralWidget extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 15),
-
-          // 🌟 Botón modo conductor
-          ElevatedButton.icon(
-            onPressed: () {
-              // Verificar si el usuario tiene rol de conductor
-              final roles = usuario?.roles ?? [];
-              _logger.i('Verificando roles para Modo Conductor: $roles');
-
-              if (roles.contains('Conductor')) {
-                _logger.i(
-                  'Usuario tiene rol Conductor - Navegando a /conductor/inicio',
-                );
-                // Navegar a la pantalla de conductor
-                context.go('/conductor/inicio');
-              } else {
-                _logger.w(
-                  'Usuario NO tiene rol Conductor - Mostrando mensaje de error',
-                );
-                // Mostrar mensaje si no es conductor
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('🚫 No tienes permisos de conductor'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.electric_moped_rounded, size: 20),
-            label: const Text('Modo Conductor'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFFFF3366),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 10),
-            ),
-          ),
         ],
       ),
     );

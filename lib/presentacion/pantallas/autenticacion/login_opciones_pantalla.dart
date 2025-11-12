@@ -140,6 +140,45 @@ class _LoginOpcionesPantallaState extends ConsumerState<LoginOpcionesPantalla> {
 
                   const SizedBox(height: 40),
 
+                  // Separador
+                  Row(
+                    children: const [
+                      Expanded(child: Divider(color: Colors.black26)),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          "¿Eres conductor?",
+                          style: TextStyle(color: Colors.black45, fontSize: 13),
+                        ),
+                      ),
+                      Expanded(child: Divider(color: Colors.black26)),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Botón de conductor
+                  OutlinedButton.icon(
+                    onPressed: _cargando ? null : () => context.go('/login_conductor'),
+                    icon: const Icon(Icons.drive_eta, size: 22),
+                    label: const Text(
+                      'Iniciar sesión como conductor',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFE53935),
+                      side: const BorderSide(color: Color(0xFFE53935), width: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
                   if (_cargando)
                     const CircularProgressIndicator(color: Colors.redAccent),
 

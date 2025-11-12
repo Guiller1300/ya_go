@@ -10,6 +10,41 @@ class ApiViajes {
   // 🔹 Dirección base del backend
   //static const String _baseUrl = 'http://192.168.0.12:5197/api/viajes';
   static final String _baseUrl = '${AppConfig.apiBaseUrl}/viajes';
+
+  // ============================================
+  // 🔄 VERIFICAR ESTADO DE VIAJE (POLLING)
+  // ============================================
+  static Future<Map<String, dynamic>> verificarEstadoViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/estado/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return {
+          'exito': true,
+          'estado': data['estado'],
+          'conductor': data['conductor'],
+        };
+      }
+
+      return {'exito': false, 'mensaje': 'Error al verificar estado'};
+    } catch (e) {
+      debugPrint('❌ Error verificando estado: $e');
+      return {'exito': false, 'mensaje': 'Error de conexión: $e'};
+    }
+  }
+
   // ============================================
   // 🚗 1️⃣ SOLICITAR VIAJE
   // ============================================
@@ -44,6 +79,22 @@ class ApiViajes {
 
       print('🔹 Código HTTP: ${response.statusCode}');
       print('🔹 Cuerpo recibido: "${response.body}"');
+
+      // Manejo de redirección (302)
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        return {
+          'exito': false,
+          'mensaje': 'Error de autenticación. Tu token puede haber expirado.'
+        };
+      }
+
+      // Si el body está vacío, retornar error
+      if (response.body.isEmpty) {
+        return {
+          'exito': false,
+          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)'
+        };
+      }
 
       final data = jsonDecode(response.body);
       debugPrint('📨 Respuesta del servidor: $data');

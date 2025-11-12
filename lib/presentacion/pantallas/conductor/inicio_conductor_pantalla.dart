@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ class _InicioConductorPantallaState
   bool _estaOnline = false;
   List<Viaje> _viajesPendientes = [];
   bool _cargando = false;
+  Timer? _pollingTimer;
 
   @override
   void initState() {
@@ -25,30 +27,84 @@ class _InicioConductorPantallaState
     _cargarViajesPendientes();
   }
 
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _cargarViajesPendientes() async {
     if (!_estaOnline) return;
 
-    setState(() => _cargando = true);
+    // Solo mostrar loading en la primera carga
+    final esPolling = _viajesPendientes.isNotEmpty;
+    if (!esPolling) {
+      setState(() => _cargando = true);
+    }
+
     try {
       final viajes = await ApiConductor.obtenerViajesPendientes();
-      setState(() => _viajesPendientes = viajes);
+      if (mounted) {
+        setState(() {
+          _viajesPendientes = viajes;
+          _cargando = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
+        setState(() => _cargando = false);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Error al cargar viajes: $e')));
       }
-    } finally {
-      setState(() => _cargando = false);
     }
+  }
+
+  void _iniciarPolling() {
+    // Cancelar timer anterior si existe
+    _pollingTimer?.cancel();
+
+    // Iniciar polling cada 5 segundos
+    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (_estaOnline && mounted) {
+        _cargarViajesPendientes();
+      }
+    });
+  }
+
+  void _detenerPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
   }
 
   void _toggleOnline() {
     setState(() => _estaOnline = !_estaOnline);
     if (_estaOnline) {
       _cargarViajesPendientes();
+      _iniciarPolling();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🟢 Ahora estás en línea. Recibirás notificaciones de nuevos viajes'),
+            backgroundColor: Colors.redAccent,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
     } else {
+      _detenerPolling();
       setState(() => _viajesPendientes = []);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('🔴 Ahora estás fuera de línea'),
+            backgroundColor: Colors.grey.shade600,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     }
   }
 
@@ -80,18 +136,13 @@ class _InicioConductorPantallaState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Modo Conductor'),
-        backgroundColor: Colors.green,
+        title: const Text('Modo Conductor', style: TextStyle(color: Colors.white)),
+        backgroundColor: Colors.redAccent,
+        iconTheme: const IconThemeData(color: Colors.white),
         actions: [
-          TextButton.icon(
-            onPressed: () => context.go('/inicio'),
-            icon: const Icon(Icons.person, color: Colors.white),
-            label: const Text('Cliente', style: TextStyle(color: Colors.white)),
-          ),
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () {
-              // TODO: Implement logout
               context.go('/inicio_sesion');
             },
           ),
@@ -102,12 +153,21 @@ class _InicioConductorPantallaState
           // Online/Offline Toggle
           Container(
             padding: const EdgeInsets.all(16),
-            color: _estaOnline ? Colors.green.shade50 : Colors.grey.shade100,
+            decoration: BoxDecoration(
+              color: _estaOnline ? Colors.red.shade50 : Colors.grey.shade100,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
             child: Row(
               children: [
                 Icon(
                   _estaOnline ? Icons.circle : Icons.circle_outlined,
-                  color: _estaOnline ? Colors.green : Colors.grey,
+                  color: _estaOnline ? Colors.redAccent : Colors.grey,
                   size: 16,
                 ),
                 const SizedBox(width: 8),
@@ -116,14 +176,15 @@ class _InicioConductorPantallaState
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: _estaOnline ? Colors.green : Colors.grey,
+                    color: _estaOnline ? Colors.redAccent : Colors.grey,
                   ),
                 ),
                 const Spacer(),
                 Switch(
                   value: _estaOnline,
                   onChanged: (value) => _toggleOnline(),
-                  activeColor: Colors.green,
+                  activeTrackColor: Colors.red.shade200,
+                  activeColor: Colors.redAccent,
                 ),
               ],
             ),
@@ -229,39 +290,40 @@ class _InicioConductorPantallaState
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      const Icon(Icons.straighten, color: Colors.green),
+                      const Icon(Icons.straighten, color: Colors.redAccent, size: 18),
                       const SizedBox(width: 8),
-                      Text('${viaje.distanciaKm} km'),
+                      Text('${viaje.distanciaKm} km', style: const TextStyle(fontSize: 14)),
                       const SizedBox(width: 16),
-                      const Icon(Icons.access_time, color: Colors.orange),
+                      const Icon(Icons.access_time, color: Colors.orange, size: 18),
                       const SizedBox(width: 8),
-                      Text('${viaje.duracionMin} min'),
+                      Text('${viaje.duracionMin} min', style: const TextStyle(fontSize: 14)),
                       const SizedBox(width: 16),
-                      const Icon(Icons.attach_money, color: Colors.green),
+                      const Icon(Icons.attach_money, color: Colors.green, size: 18),
                       const SizedBox(width: 8),
-                      Text('\$${viaje.costo}'),
+                      Text('\$${viaje.costo}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () => _aceptarViaje(viaje),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green,
-                          ),
-                          child: const Text('Aceptar Viaje'),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _aceptarViaje(viaje),
+                      icon: const Icon(Icons.check_circle, color: Colors.white),
+                      label: const Text('Aceptar Viaje', style: TextStyle(color: Colors.white, fontSize: 16)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () {
-                          // TODO: Show trip details
-                        },
-                        child: const Text('Ver Detalles'),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),

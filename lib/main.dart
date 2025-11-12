@@ -10,6 +10,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart'; // 👈 agregado
 
 // Autenticación
 import 'presentacion/pantallas/autenticacion/login_opciones_pantalla.dart';
+import 'presentacion/pantallas/autenticacion/login_conductor_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/telefono_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/verificacion_otp_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/splash_pantalla.dart';
@@ -75,6 +76,12 @@ final _router = GoRouter(
     GoRoute(
       path: '/inicio_sesion',
       builder: (context, state) => const LoginOpcionesPantalla(),
+    ),
+
+    // 🚗 Login para conductores (email + contraseña)
+    GoRoute(
+      path: '/login_conductor',
+      builder: (context, state) => const LoginConductorPantalla(),
     ),
 
     // 📱 Completar datos después de login con Google

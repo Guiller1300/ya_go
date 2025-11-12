@@ -7,6 +7,7 @@ import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import '../../../configuracion/app_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../proveedores/estado_viaje_proveedor.dart';
+import '../../../servicios/api_viajes.dart';
 
 class ViajeEnProgresoPantalla extends ConsumerStatefulWidget {
   final int idViaje;
@@ -39,11 +40,16 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
 
   String _estado = 'Buscando conductor…';
   bool _bloquearMapa = true;
+  Timer? _pollingTimer;
+  String? _conductorNombre;
+  String? _conductorTelefono;
+  bool _conductorAsignado = false;
 
   @override
   void initState() {
     super.initState();
     _cargarRuta();
+    _iniciarPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(estadoViajeProvider.notifier).ocultarOverlay();
     });
@@ -51,8 +57,69 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
 
   @override
   void dispose() {
+    _pollingTimer?.cancel();
     ref.read(estadoViajeProvider.notifier).mostrarOverlay();
     super.dispose();
+  }
+
+  void _iniciarPolling() {
+    // Verificar estado cada 3 segundos
+    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      final resultado = await ApiViajes.verificarEstadoViaje(widget.idViaje);
+
+      if (resultado['exito'] == true && mounted) {
+        final estado = resultado['estado'];
+
+        if (estado == 'Expirado') {
+          timer.cancel();
+          _pollingTimer = null;
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('⏱️ El viaje ha expirado. No se encontró conductor disponible.'),
+                backgroundColor: Colors.orange,
+                duration: Duration(seconds: 4),
+              ),
+            );
+
+            // Esperar un momento antes de cerrar
+            await Future.delayed(const Duration(milliseconds: 1500));
+            if (mounted) {
+              ref.read(estadoViajeProvider.notifier).finalizar();
+              Navigator.pop(context);
+            }
+          }
+        } else if (estado == 'Aceptado' && !_conductorAsignado) {
+          // Conductor aceptó el viaje
+          timer.cancel();
+          _pollingTimer = null;
+
+          final conductor = resultado['conductor'];
+          setState(() {
+            _conductorAsignado = true;
+            _conductorNombre = conductor?['nombre'] ?? 'Conductor';
+            _conductorTelefono = conductor?['telefono'];
+            _estado = '✅ Conductor encontrado: $_conductorNombre';
+          });
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('🎉 ¡$_conductorNombre aceptó tu viaje!'),
+                backgroundColor: Colors.green,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+          }
+        }
+      }
+    });
   }
 
   Future<void> _cargarRuta() async {
@@ -173,11 +240,14 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                         const Divider(height: 25, thickness: 1),
                         Row(
                           children: [
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 3, color: Colors.redAccent),
-                            ),
+                            if (!_conductorAsignado)
+                              const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.redAccent),
+                              ),
+                            if (_conductorAsignado)
+                              const Icon(Icons.check_circle, color: Colors.green, size: 22),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(_estado, style: const TextStyle(fontSize: 15, color: Colors.black87)),
@@ -189,6 +259,39 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                             ),
                           ],
                         ),
+                        if (_conductorAsignado && _conductorTelefono != null) ...[
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.green.shade200),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.person, color: Colors.green, size: 20),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Conductor: $_conductorNombre',
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black87),
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () {
+                                    // TODO: Implement call functionality
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Llamar a: $_conductorTelefono')),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.phone, color: Colors.green),
+                                  tooltip: 'Llamar',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
