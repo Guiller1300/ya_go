@@ -1,7 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logger/logger.dart';
 import '../../../servicios/api_autenticacion.dart';
 import '../../../servicios/sesion_servicio.dart';
+
+// Utilidad para determinar ruta de inicio
+String determinarRutaInicio(List<String> roles) {
+  if (roles.contains('Conductor')) {
+    return '/conductor/inicio';
+  }
+  return '/inicio';
+}
 
 class CompletarDatosPantalla extends StatefulWidget {
   final String token;
@@ -18,6 +27,8 @@ class CompletarDatosPantalla extends StatefulWidget {
     this.apellido,
     this.rol,
   });
+
+  static final Logger _logger = Logger();
 
   @override
   State<CompletarDatosPantalla> createState() => _CompletarDatosPantallaState();
@@ -43,10 +54,13 @@ class _CompletarDatosPantallaState extends State<CompletarDatosPantalla> {
 
     if (ok) {
       // ✅ Guardar sesión completa con los datos finales
+      final rol = widget.rol ?? 'Cliente';
+      CompletarDatosPantalla._logger.i('Google login - Rol asignado: $rol');
+
       await SesionServicio.guardarSesion(
         token: widget.token,
         email: widget.email,
-        rol: widget.rol ?? 'Cliente',
+        rol: rol,
         nombre: widget.nombre,
         apellido: widget.apellido,
         telefono: _telefonoCtrl.text.trim(),
@@ -59,7 +73,9 @@ class _CompletarDatosPantallaState extends State<CompletarDatosPantalla> {
         ),
       );
 
-      context.go('/inicio');
+      // Determinar ruta según rol
+      final rutaInicio = determinarRutaInicio([widget.rol ?? 'Cliente']);
+      context.go(rutaInicio);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

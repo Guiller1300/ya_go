@@ -23,6 +23,7 @@ dependencies:
   google_places_flutter: ^2.0.8
   flutter_polyline_points: ^2.0.0
   flutter_svg: ^2.2.2
+  logger: ^2.6.2
 
 dev_dependencies:
   flutter_test:

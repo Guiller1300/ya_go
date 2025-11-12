@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logger/logger.dart';
 import '../../proveedores/usuario_proveedor.dart';
 import '../../modelos/usuario.dart';
 import '../../servicios/sesion_servicio.dart';
@@ -8,9 +9,15 @@ import '../../servicios/sesion_servicio.dart';
 class MenuLateralWidget extends ConsumerWidget {
   const MenuLateralWidget({super.key});
 
+  static final Logger _logger = Logger();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usuario = ref.watch(usuarioProveedor);
+
+    // Log user roles
+    _logger.i('Usuario actual: ${usuario?.email ?? 'No autenticado'}');
+    _logger.i('Roles del usuario: ${usuario?.roles ?? []}');
 
     return Drawer(
       backgroundColor: const Color(0xFFFFF8FA),
@@ -205,9 +212,28 @@ class MenuLateralWidget extends ConsumerWidget {
           // 🌟 Botón modo conductor
           ElevatedButton.icon(
             onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('🚗 Modo conductor activado')),
-              );
+              // Verificar si el usuario tiene rol de conductor
+              final roles = usuario?.roles ?? [];
+              _logger.i('Verificando roles para Modo Conductor: $roles');
+
+              if (roles.contains('Conductor')) {
+                _logger.i(
+                  'Usuario tiene rol Conductor - Navegando a /conductor/inicio',
+                );
+                // Navegar a la pantalla de conductor
+                context.go('/conductor/inicio');
+              } else {
+                _logger.w(
+                  'Usuario NO tiene rol Conductor - Mostrando mensaje de error',
+                );
+                // Mostrar mensaje si no es conductor
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('🚫 No tienes permisos de conductor'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
             },
             icon: const Icon(Icons.electric_moped_rounded, size: 20),
             label: const Text('Modo Conductor'),

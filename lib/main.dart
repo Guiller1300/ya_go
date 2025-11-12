@@ -15,14 +15,34 @@ import 'presentacion/pantallas/autenticacion/verificacion_otp_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/splash_pantalla.dart';
 import 'presentacion/pantallas/autenticacion/completar_datos_pantalla.dart';
 
+// Modelos
+import 'modelos/viaje_model.dart';
+
 // Cliente
 import 'presentacion/pantallas/cliente/inicio_pantalla.dart';
 import 'presentacion/pantallas/cliente/busqueda_destino_pantalla.dart';
 import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
 import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
 import 'presentacion/pantallas/cliente/viaje_en_progreso_pantalla.dart';
+
+// Conductor
+import 'presentacion/pantallas/conductor/inicio_conductor_pantalla.dart';
+import 'presentacion/pantallas/conductor/viaje_aceptado_conductor_pantalla.dart';
+import 'presentacion/pantallas/conductor/viaje_en_progreso_conductor_pantalla.dart';
+
 import 'proveedores/estado_viaje_proveedor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+// ====================
+// UTILIDADES
+// ====================
+
+String determinarRutaInicio(List<String> roles) {
+  if (roles.contains('Conductor')) {
+    return '/conductor/inicio';
+  }
+  return '/inicio';
+}
 
 // ====================
 // FUNCIÓN PRINCIPAL
@@ -138,6 +158,26 @@ final _router = GoRouter(
         );
       },
     ),
+
+    // 🚖 Conductor
+    GoRoute(
+      path: '/conductor/inicio',
+      builder: (context, state) => const InicioConductorPantalla(),
+    ),
+    GoRoute(
+      path: '/conductor/viaje_aceptado',
+      builder: (context, state) {
+        final viaje = state.extra as Viaje?;
+        return ViajeAceptadoConductorPantalla(viaje: viaje!);
+      },
+    ),
+    GoRoute(
+      path: '/conductor/viaje_en_progreso',
+      builder: (context, state) {
+        final viaje = state.extra as Viaje?;
+        return ViajeEnProgresoConductorPantalla(viaje: viaje!);
+      },
+    ),
   ],
 );
 
@@ -160,90 +200,109 @@ class YaGo3App extends StatelessWidget {
       ),
       routerConfig: _router,
       builder: (context, child) {
-        return Consumer(builder: (context, ref, _) {
-          final estado = ref.watch(estadoViajeProvider);
-          return Stack(
-            children: [
-              if (child != null) child,
-              if (estado.esperando && estado.mostrarOverlay)
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
-                  child: SafeArea(
-                    minimum: const EdgeInsets.only(bottom: 16),
-                    child: GestureDetector(
-                      onTap: () {
-                        _router.push('/viaje_en_progreso', extra: {
-                          'idViaje': estado.idViaje ?? 0,
-                          'origenLat': estado.origenLat ?? 0.0,
-                          'origenLng': estado.origenLng ?? 0.0,
-                          'destinoLat': estado.destinoLat ?? 0.0,
-                          'destinoLng': estado.destinoLng ?? 0.0,
-                          'costo': estado.costo ?? 0.0,
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFF6C6C), Color(0xFFE91E63)],
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
+        return Consumer(
+          builder: (context, ref, _) {
+            final estado = ref.watch(estadoViajeProvider);
+            return Stack(
+              children: [
+                if (child != null) child,
+                if (estado.esperando && estado.mostrarOverlay)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: SafeArea(
+                      minimum: const EdgeInsets.only(bottom: 16),
+                      child: GestureDetector(
+                        onTap: () {
+                          _router.push(
+                            '/viaje_en_progreso',
+                            extra: {
+                              'idViaje': estado.idViaje ?? 0,
+                              'origenLat': estado.origenLat ?? 0.0,
+                              'origenLng': estado.origenLng ?? 0.0,
+                              'destinoLat': estado.destinoLat ?? 0.0,
+                              'destinoLng': estado.destinoLng ?? 0.0,
+                              'costo': estado.costo ?? 0.0,
+                            },
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
                           ),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 10, offset: const Offset(0, 4)),
-                          ],
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.timelapse_rounded, color: Colors.white),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: const [
-                                  Text(
-                                    'Esperando conductor',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Tocar para volver al viaje',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white70,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFF6C6C), Color(0xFFE91E63)],
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
                             ),
-                            const SizedBox(width: 12),
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.2),
-                                shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.18),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
                               ),
-                              child: const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
-                            ),
-                          ],
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.timelapse_rounded,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: const [
+                                    Text(
+                                      'Esperando conductor',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                        decoration: TextDecoration.none,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Tocar para volver al viaje',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                        decoration: TextDecoration.none,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.2),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.arrow_forward_ios,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        });
+              ],
+            );
+          },
+        );
       },
     );
   }

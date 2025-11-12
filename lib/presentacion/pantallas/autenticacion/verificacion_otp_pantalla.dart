@@ -1,9 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:logger/logger.dart';
 import '../../../servicios/api_autenticacion.dart';
 import '../../../servicios/sesion_servicio.dart';
 import '../../../proveedores/usuario_proveedor.dart';
+
+// Utilidad para determinar ruta de inicio
+String determinarRutaInicio(List<String> roles) {
+  if (roles.contains('Conductor')) {
+    return '/conductor/inicio';
+  }
+  return '/inicio';
+}
 
 class VerificacionOtpPantalla extends ConsumerStatefulWidget {
   final String correo;
@@ -14,6 +23,8 @@ class VerificacionOtpPantalla extends ConsumerStatefulWidget {
     required this.correo,
     required this.telefono,
   });
+
+  static final Logger _logger = Logger();
 
   @override
   ConsumerState<VerificacionOtpPantalla> createState() =>
@@ -62,12 +73,15 @@ class _VerificacionOtpPantallaState
 
     if (respuesta != null) {
       // ✅ Guardar sesión completa con datos actualizados
+      final roles = respuesta.usuario.roles;
+      VerificacionOtpPantalla._logger.i(
+        'Login exitoso - Roles del usuario: $roles',
+      );
+
       await SesionServicio.guardarSesion(
         token: respuesta.token,
         email: respuesta.usuario.email,
-        rol: (respuesta.usuario.roles.isNotEmpty)
-            ? respuesta.usuario.roles.first
-            : 'Cliente',
+        rol: (roles.isNotEmpty) ? roles.first : 'Cliente',
         nombre: respuesta.usuario.nombre ?? nombre,
         apellido: respuesta.usuario.apellido ?? apellido,
         telefono: respuesta.usuario.telefono ?? widget.telefono,
@@ -94,7 +108,9 @@ class _VerificacionOtpPantallaState
         ),
       );
 
-      context.go('/inicio');
+      // Determinar ruta según rol
+      final rutaInicio = determinarRutaInicio(respuesta.usuario.roles);
+      context.go(rutaInicio);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

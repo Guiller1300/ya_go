@@ -1,4 +1,5 @@
 class Viaje {
+  final int? idViaje;
   final String? idPasajero;
   final String? idConductor;
   final double origenLat;
@@ -12,6 +13,7 @@ class Viaje {
   final DateTime? fechaSolicitud;
 
   Viaje({
+    this.idViaje,
     this.idPasajero,
     this.idConductor,
     required this.origenLat,
@@ -36,18 +38,21 @@ class Viaje {
   };
 
   factory Viaje.fromJson(Map<String, dynamic> json) => Viaje(
-    idPasajero: json['IdPasajero'],
-    idConductor: json['IdConductor'],
-    origenLat: (json['OrigenLat'] ?? 0).toDouble(),
-    origenLng: (json['OrigenLng'] ?? 0).toDouble(),
-    destinoLat: (json['DestinoLat'] ?? 0).toDouble(),
-    destinoLng: (json['DestinoLng'] ?? 0).toDouble(),
-    distanciaKm: (json['DistanciaKm'] ?? 0).toDouble(),
-    duracionMin: (json['DuracionMin'] ?? 0).toInt(),
-    costo: (json['Costo'] ?? 0).toDouble(),
-    estado: json['Estado'],
+    idViaje: json['IdViaje'] ?? json['idViaje'],
+    idPasajero: json['IdPasajero'] ?? json['idPasajero'],
+    idConductor: json['IdConductor'] ?? json['idConductor'],
+    origenLat: (json['OrigenLat'] ?? json['origenLat'] ?? 0).toDouble(),
+    origenLng: (json['OrigenLng'] ?? json['origenLng'] ?? 0).toDouble(),
+    destinoLat: (json['DestinoLat'] ?? json['destinoLat'] ?? 0).toDouble(),
+    destinoLng: (json['DestinoLng'] ?? json['destinoLng'] ?? 0).toDouble(),
+    distanciaKm: (json['DistanciaKm'] ?? json['distanciaKm'] ?? 0).toDouble(),
+    duracionMin: (json['DuracionMin'] ?? json['duracionMin'] ?? 0).toInt(),
+    costo: (json['Costo'] ?? json['costo'] ?? 0).toDouble(),
+    estado: json['Estado'] ?? json['estado'],
     fechaSolicitud: json['FechaSolicitud'] != null
         ? DateTime.parse(json['FechaSolicitud'])
+        : json['fechaSolicitud'] != null
+        ? DateTime.parse(json['fechaSolicitud'])
         : null,
   );
 }

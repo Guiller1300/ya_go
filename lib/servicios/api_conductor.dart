@@ -1,1 +1,115 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../modelos/viaje_model.dart';
+import 'sesion_servicio.dart';
+import '../configuracion/app_config.dart';
 
+class ApiConductor {
+  // 🔹 Base URL centralizada
+  static final String _baseUrl = '${AppConfig.apiBaseUrl}/viajes';
+
+  // ============================================
+  // 🚗 OBTENER VIAJES PENDIENTES
+  // ============================================
+  static Future<List<Viaje>> obtenerViajesPendientes() async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return [];
+      }
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/pendientes'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((e) => Viaje.fromJson(e)).toList();
+      }
+
+      if (response.statusCode == 401) {
+        return [];
+      }
+
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // ============================================
+  // ✅ ACEPTAR VIAJE
+  // ============================================
+  static Future<Map<String, dynamic>> aceptarViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/aceptar/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje aceptado correctamente',
+        };
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al aceptar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+
+  // ============================================
+  // 🏁 FINALIZAR VIAJE
+  // ============================================
+  static Future<Map<String, dynamic>> finalizarViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/finalizar/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje finalizado correctamente',
+        };
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al finalizar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+}
