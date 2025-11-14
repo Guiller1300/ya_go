@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
+import 'package:flutter/services.dart';
+import 'dart:ui' as ui;
 import '../../../configuracion/app_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../proveedores/estado_viaje_proveedor.dart';
@@ -33,21 +35,25 @@ class ViajeEnProgresoPantalla extends ConsumerStatefulWidget {
 
 class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantalla> {
   final Completer<GoogleMapController> _mapController = Completer();
-  final Set<Marker> _marcadores = {};
+  Set<Marker> _marcadores = {};
   final Set<Polyline> _rutas = {};
   final PolylinePoints _polylinePoints = PolylinePoints();
   final String _apiKey = AppConfig.googleMapsApiKey;
 
   String _estado = 'Buscando conductor…';
-  bool _bloquearMapa = true;
   Timer? _pollingTimer;
   String? _conductorNombre;
   String? _conductorTelefono;
   bool _conductorAsignado = false;
+  BitmapDescriptor? _iconoMototaxi;
+  LatLng? _ubicacionConductor;
+  bool _centradoConductor = false;
+  Timer? _ubicacionTimer;
 
   @override
   void initState() {
     super.initState();
+    _cargarIconoConductor();
     _cargarRuta();
     _iniciarPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -58,12 +64,12 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
   @override
   void dispose() {
     _pollingTimer?.cancel();
+    _ubicacionTimer?.cancel();
     ref.read(estadoViajeProvider.notifier).mostrarOverlay();
     super.dispose();
   }
 
   void _iniciarPolling() {
-    // Verificar estado cada 3 segundos
     _pollingTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
       if (!mounted) {
         timer.cancel();
@@ -78,17 +84,17 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
         if (estado == 'Expirado') {
           timer.cancel();
           _pollingTimer = null;
+          _ubicacionTimer?.cancel();
 
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('⏱️ El viaje ha expirado. No se encontró conductor disponible.'),
+                content: Text('El viaje ha expirado. No se encontro conductor disponible.'),
                 backgroundColor: Colors.orange,
                 duration: Duration(seconds: 4),
               ),
             );
 
-            // Esperar un momento antes de cerrar
             await Future.delayed(const Duration(milliseconds: 1500));
             if (mounted) {
               ref.read(estadoViajeProvider.notifier).finalizar();
@@ -96,7 +102,6 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
             }
           }
         } else if (estado == 'Aceptado' && !_conductorAsignado) {
-          // Conductor aceptó el viaje
           timer.cancel();
           _pollingTimer = null;
 
@@ -105,13 +110,16 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
             _conductorAsignado = true;
             _conductorNombre = conductor?['nombre'] ?? 'Conductor';
             _conductorTelefono = conductor?['telefono'];
-            _estado = '✅ Conductor encontrado: $_conductorNombre';
+            _estado = 'Conductor en camino: $_conductorNombre';
           });
+
+          _iniciarSeguimientoUbicacionCliente();
+          await _actualizarUbicacionConductorDesdeServidor();
 
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('🎉 ¡$_conductorNombre aceptó tu viaje!'),
+                content: Text('$_conductorNombre acepto tu viaje'),
                 backgroundColor: Colors.green,
                 duration: const Duration(seconds: 3),
               ),
@@ -180,161 +188,399 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
     }
   }
 
+  Future<void> _cargarIconoConductor() async {
+    try {
+      final icono = await _crearIconoMototaxi();
+      if (mounted) {
+        setState(() {
+          _iconoMototaxi = icono;
+          _actualizarMarcadorConductor();
+        });
+      } else {
+        _iconoMototaxi = icono;
+      }
+    } catch (e) {
+      debugPrint('No se pudo cargar el icono del conductor: $e');
+    }
+  }
+
+  void _iniciarSeguimientoUbicacionCliente() {
+    _ubicacionTimer?.cancel();
+    _ubicacionTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _actualizarUbicacionConductorDesdeServidor();
+    });
+  }
+
+  Future<void> _actualizarUbicacionConductorDesdeServidor() async {
+    final data = await ApiViajes.obtenerUbicacionConductor(widget.idViaje);
+    if (data == null || !mounted) return;
+
+    final nueva = LatLng(
+      (data['latitud'] as num).toDouble(),
+      (data['longitud'] as num).toDouble(),
+    );
+
+    setState(() {
+      _ubicacionConductor = nueva;
+      _actualizarMarcadorConductor();
+    });
+
+    if (!_centradoConductor && _mapController.isCompleted) {
+      final controller = await _mapController.future;
+      await controller.animateCamera(
+        CameraUpdate.newLatLng(nueva),
+      );
+      _centradoConductor = true;
+    }
+  }
+
+  void _actualizarMarcadorConductor() {
+    if (_ubicacionConductor == null) return;
+    final updated = _marcadores
+        .where((marker) => marker.markerId != const MarkerId('conductor_live'))
+        .toSet();
+    updated.add(
+      Marker(
+        markerId: const MarkerId('conductor_live'),
+        position: _ubicacionConductor!,
+        icon: _iconoMototaxi ??
+            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+        infoWindow: const InfoWindow(title: 'Tu conductor'),
+        anchor: const Offset(0.5, 1),
+      ),
+    );
+    _marcadores = updated;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final padding = MediaQuery.of(context).padding;
+
     return Scaffold(
-      backgroundColor: Colors.grey[100],
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.redAccent),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text('Viaje en progreso', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
-        centerTitle: true,
-      ),
-      body: Column(
+      backgroundColor: Colors.grey.shade100,
+      body: Stack(
         children: [
-          SizedBox(
-            height: 280,
-            width: double.infinity,
-            child: AbsorbPointer(
-              absorbing: _bloquearMapa,
-              child: GoogleMap(
-                onMapCreated: (c) => _mapController.complete(c),
-                initialCameraPosition: CameraPosition(target: LatLng(widget.origenLat, widget.origenLng), zoom: 14),
-                markers: _marcadores,
-                polylines: _rutas,
-                zoomControlsEnabled: false,
-                myLocationButtonEnabled: false,
-                mapType: MapType.normal,
+          Positioned.fill(
+            child: GoogleMap(
+              onMapCreated: (c) => _mapController.complete(c),
+              initialCameraPosition: CameraPosition(
+                target: LatLng(widget.origenLat, widget.origenLng),
+                zoom: 14,
               ),
+              markers: _marcadores,
+              polylines: _rutas,
+              zoomControlsEnabled: false,
+              myLocationButtonEnabled: false,
+              mapType: MapType.normal,
             ),
           ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8, offset: const Offset(0, 3)),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: const [
-                            Icon(Icons.local_taxi_rounded, color: Colors.redAccent, size: 22),
-                            SizedBox(width: 8),
-                            Text('Estado del viaje', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.black87)),
-                          ],
-                        ),
-                        const Divider(height: 25, thickness: 1),
-                        Row(
-                          children: [
-                            if (!_conductorAsignado)
-                              const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.redAccent),
-                              ),
-                            if (_conductorAsignado)
-                              const Icon(Icons.check_circle, color: Colors.green, size: 22),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(_estado, style: const TextStyle(fontSize: 15, color: Colors.black87)),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(color: const Color(0xFFFFF2F4), borderRadius: BorderRadius.circular(20)),
-                              child: Text('C\$ ${widget.costo.toStringAsFixed(0)}', style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
-                        if (_conductorAsignado && _conductorTelefono != null) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.green.shade50,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.green.shade200),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.person, color: Colors.green, size: 20),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Conductor: $_conductorNombre',
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black87),
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: () {
-                                    // TODO: Implement call functionality
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Llamar a: $_conductorTelefono')),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.phone, color: Colors.green),
-                                  tooltip: 'Llamar',
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+          Positioned(
+            top: padding.top + 12,
+            left: 16,
+            right: 16,
+            child: _buildTopBar(context),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: _buildBottomSheet(context, padding.bottom),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopBar(BuildContext context) {
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: () => Navigator.pop(context),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 6,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.redAccent, size: 18),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFFF1F2),
+                    shape: BoxShape.circle,
                   ),
-                  const Spacer(),
-                  Row(
+                  child: const Icon(Icons.local_taxi, color: Colors.redAccent, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Consumer(builder: (context, ref, _) {
-                          return ElevatedButton(
-                            onPressed: () {
-                              ref.read(estadoViajeProvider.notifier).finalizar();
-                              Navigator.pop(context);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.grey.shade300,
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                            ),
-                            child: const Text('Cancelar', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
-                          );
-                        }),
+                      const Text(
+                        'Viaje en progreso',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: () {},
-                          icon: const Icon(Icons.shield_rounded, color: Colors.white),
-                          label: const Text('Seguridad', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                          ),
+                      Text(
+                        _estado,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.black.withOpacity(0.6),
                         ),
                       ),
                     ],
                   ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFE6E6),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'C\$ ${widget.costo.toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBottomSheet(BuildContext context, double bottomPadding) {
+    final puedeCancelar = !_conductorAsignado;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, bottomPadding + 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.15),
+            blurRadius: 20,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade300,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: const [
+              Icon(Icons.local_taxi_rounded, color: Colors.redAccent),
+              SizedBox(width: 8),
+              Text(
+                'Estado del viaje',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4F4),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.redAccent.withOpacity(0.15),
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    _conductorAsignado ? Icons.check_circle : Icons.timelapse,
+                    color: _conductorAsignado ? Colors.green : Colors.orange,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _estado,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_conductorAsignado && _conductorTelefono != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.green.shade200),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.person, color: Colors.green),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tu conductor',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.black54,
+                          ),
+                        ),
+                        Text(
+                          _conductorNombre ?? 'Conductor',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Llamar a: $_conductorTelefono')),
+                      );
+                    },
+                    icon: const Icon(Icons.phone, color: Colors.green),
+                  ),
                 ],
               ),
             ),
+          ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    return ElevatedButton(
+                      onPressed: puedeCancelar
+                          ? () {
+                              ref.read(estadoViajeProvider.notifier).finalizar();
+                              Navigator.pop(context);
+                            }
+                          : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor:
+                            puedeCancelar ? Colors.grey.shade200 : Colors.grey.shade100,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                      ),
+                      child: Text(
+                        puedeCancelar ? 'Cancelar' : 'Esperando llegada',
+                        style: TextStyle(
+                          color: puedeCancelar ? Colors.black87 : Colors.black45,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.shield_rounded, color: Colors.white),
+                  label: const Text(
+                    'Seguridad',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.redAccent,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    elevation: 3,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 }
+  Future<BitmapDescriptor> _crearIconoMototaxi() async {
+    final byteData = await rootBundle.load('assets/icons/mototaxi.png');
+    final codec = await ui.instantiateImageCodec(
+      byteData.buffer.asUint8List(),
+      targetWidth: 96,
+    );
+    final frame = await codec.getNextFrame();
+    final data =
+        await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.fromBytes(data!.buffer.asUint8List());
+  }

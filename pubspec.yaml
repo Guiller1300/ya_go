@@ -24,6 +24,7 @@ dependencies:
   flutter_polyline_points: ^2.0.0
   flutter_svg: ^2.2.2
   logger: ^2.6.2
+  url_launcher: ^6.3.0
 
 dev_dependencies:
   flutter_test:
@@ -38,4 +39,5 @@ flutter:
     - assets/images/perfil.png
     - assets/icons/google.png
     - assets/icons/mail.png
+    - assets/icons/mototaxi.png
 

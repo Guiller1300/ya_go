@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../servicios/api_conductor.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../proveedores/usuario_proveedor.dart';
@@ -21,22 +23,95 @@ class _InicioConductorPantallaState
   bool _cargando = false;
   Timer? _pollingTimer;
 
+  // 📍 Map variables
+  final Completer<GoogleMapController> _mapController = Completer();
+  LatLng _posicionConductor = const LatLng(12.136389, -86.251389);
+  bool _cargandoUbicacion = true;
+  final Set<Marker> _markers = {};
+
+  // 📊 Statistics
+  int _viajesCompletadosHoy = 0;
+  double _gananciasHoy = 0.0;
+  int _tiempoEnLineaMin = 0;
+  Timer? _tiempoEnLineaTimer;
+
   @override
   void initState() {
     super.initState();
+    _obtenerUbicacionConductor();
     _cargarViajesPendientes();
   }
 
   @override
   void dispose() {
     _pollingTimer?.cancel();
+    _tiempoEnLineaTimer?.cancel();
     super.dispose();
+  }
+
+  // 📍 Get driver's current location
+  Future<void> _obtenerUbicacionConductor() async {
+    try {
+      final servicioHabilitado = await Geolocator.isLocationServiceEnabled();
+      if (!servicioHabilitado) {
+        setState(() => _cargandoUbicacion = false);
+        return;
+      }
+
+      var permiso = await Geolocator.checkPermission();
+      if (permiso == LocationPermission.denied) {
+        permiso = await Geolocator.requestPermission();
+        if (permiso == LocationPermission.denied) {
+          setState(() => _cargandoUbicacion = false);
+          return;
+        }
+      }
+
+      final posicion = await Geolocator.getCurrentPosition();
+      setState(() {
+        _posicionConductor = LatLng(posicion.latitude, posicion.longitude);
+        _cargandoUbicacion = false;
+        _actualizarMarcadores();
+      });
+
+      final controller = await _mapController.future;
+      await controller.animateCamera(
+        CameraUpdate.newLatLngZoom(_posicionConductor, 15),
+      );
+    } catch (e) {
+      setState(() => _cargandoUbicacion = false);
+    }
+  }
+
+  void _actualizarMarcadores() {
+    _markers.clear();
+
+    // Add driver's location marker
+    _markers.add(
+      Marker(
+        markerId: const MarkerId('conductor'),
+        position: _posicionConductor,
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
+        infoWindow: const InfoWindow(title: 'Tu ubicación'),
+      ),
+    );
+
+    // Add pending trips markers
+    for (var viaje in _viajesPendientes) {
+      _markers.add(
+        Marker(
+          markerId: MarkerId('origen_${viaje.idViaje}'),
+          position: LatLng(viaje.origenLat, viaje.origenLng),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+          infoWindow: const InfoWindow(title: 'Punto de recogida'),
+        ),
+      );
+    }
   }
 
   Future<void> _cargarViajesPendientes() async {
     if (!_estaOnline) return;
 
-    // Solo mostrar loading en la primera carga
     final esPolling = _viajesPendientes.isNotEmpty;
     if (!esPolling) {
       setState(() => _cargando = true);
@@ -48,26 +123,33 @@ class _InicioConductorPantallaState
         setState(() {
           _viajesPendientes = viajes;
           _cargando = false;
+          _actualizarMarcadores();
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() => _cargando = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error al cargar viajes: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al cargar viajes: $e')),
+        );
       }
     }
   }
 
   void _iniciarPolling() {
-    // Cancelar timer anterior si existe
     _pollingTimer?.cancel();
-
-    // Iniciar polling cada 5 segundos
     _pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (_estaOnline && mounted) {
         _cargarViajesPendientes();
+      }
+    });
+  }
+
+  void _iniciarContadorTiempoEnLinea() {
+    _tiempoEnLineaTimer?.cancel();
+    _tiempoEnLineaTimer = Timer.periodic(const Duration(minutes: 1), (timer) {
+      if (_estaOnline && mounted) {
+        setState(() => _tiempoEnLineaMin++);
       }
     });
   }
@@ -82,19 +164,24 @@ class _InicioConductorPantallaState
     if (_estaOnline) {
       _cargarViajesPendientes();
       _iniciarPolling();
+      _iniciarContadorTiempoEnLinea();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('🟢 Ahora estás en línea. Recibirás notificaciones de nuevos viajes'),
-            backgroundColor: Colors.redAccent,
+            content: Text('🟢 Ahora estás en línea y puedes recibir viajes'),
+            backgroundColor: Colors.green,
             duration: Duration(seconds: 2),
           ),
         );
       }
     } else {
       _detenerPolling();
-      setState(() => _viajesPendientes = []);
+      _tiempoEnLineaTimer?.cancel();
+      setState(() {
+        _viajesPendientes = [];
+        _actualizarMarcadores();
+      });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -110,20 +197,34 @@ class _InicioConductorPantallaState
 
   Future<void> _aceptarViaje(Viaje viaje) async {
     if (viaje.idViaje == null) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: Colors.white),
+      ),
+    );
+
     final resultado = await ApiConductor.aceptarViaje(viaje.idViaje!);
 
+    if (mounted) Navigator.pop(context);
+
     if (resultado['exito'] == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Viaje aceptado')));
-      // Navigate to trip details or map
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Viaje aceptado exitosamente'),
+          backgroundColor: Colors.green,
+        ),
+      );
       context.push('/conductor/viaje_aceptado', extra: viaje);
-      _cargarViajesPendientes(); // Refresh list
+      _cargarViajesPendientes();
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(resultado['mensaje'] ?? 'Error al aceptar viaje'),
+            backgroundColor: Colors.red,
           ),
         );
       }
@@ -135,69 +236,517 @@ class _InicioConductorPantallaState
     final usuario = ref.watch(usuarioProveedor);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Modo Conductor', style: TextStyle(color: Colors.white)),
-        backgroundColor: Colors.redAccent,
-        iconTheme: const IconThemeData(color: Colors.white),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              context.go('/inicio_sesion');
-            },
+      backgroundColor: Colors.grey.shade100,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ============================================
+            // 📱 HEADER: Status & Stats
+            // ============================================
+            _buildHeader(),
+
+            // ============================================
+            // 🗺️ MAP SECTION
+            // ============================================
+            Expanded(
+              flex: 2,
+              child: _buildMapSection(),
+            ),
+
+            // ============================================
+            // 📋 AVAILABLE TRIPS SECTION
+            // ============================================
+            Expanded(
+              flex: 3,
+              child: _buildTripsSection(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================
+  // 📱 HEADER WIDGET
+  // ============================================
+  Widget _buildHeader() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: _estaOnline
+              ? [Colors.green.shade700, Colors.green.shade500]
+              : [Colors.grey.shade700, Colors.grey.shade500],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      body: Column(
+      child: Column(
         children: [
-          // Online/Offline Toggle
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: _estaOnline ? Colors.red.shade50 : Colors.grey.shade100,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
+          // Top row: Status toggle & Logout
+          Row(
+            children: [
+              // Online/Offline status
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _estaOnline ? Colors.white : Colors.grey.shade300,
+                        boxShadow: _estaOnline
+                            ? [
+                                BoxShadow(
+                                  color: Colors.white.withOpacity(0.6),
+                                  blurRadius: 8,
+                                  spreadRadius: 2,
+                                ),
+                              ]
+                            : [],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _estaOnline ? 'EN LÍNEA' : 'FUERA DE LÍNEA',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Switch(
+                      value: _estaOnline,
+                      onChanged: (value) => _toggleOnline(),
+                      activeColor: Colors.white,
+                      activeTrackColor: Colors.green.shade300,
+                      inactiveThumbColor: Colors.grey.shade400,
+                      inactiveTrackColor: Colors.grey.shade600,
+                    ),
+                  ],
+                ),
+              ),
+              // Logout button
+              IconButton(
+                icon: const Icon(Icons.logout, color: Colors.white),
+                onPressed: () => context.go('/inicio_sesion'),
+                tooltip: 'Cerrar sesión',
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Statistics cards
+          Row(
+            children: [
+              Expanded(
+                child: _buildStatCard(
+                  icon: Icons.local_taxi,
+                  label: 'Viajes hoy',
+                  value: '$_viajesCompletadosHoy',
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildStatCard(
+                  icon: Icons.attach_money,
+                  label: 'Ganancias',
+                  value: 'C\$ ${_gananciasHoy.toStringAsFixed(0)}',
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildStatCard(
+                  icon: Icons.access_time,
+                  label: 'En línea',
+                  value: '${_tiempoEnLineaMin} min',
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withOpacity(0.3)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: color.withOpacity(0.9),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================
+  // 🗺️ MAP WIDGET
+  // ============================================
+  Widget _buildMapSection() {
+    if (_cargandoUbicacion) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Container(
+      margin: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: GoogleMap(
+          onMapCreated: (controller) => _mapController.complete(controller),
+          initialCameraPosition: CameraPosition(
+            target: _posicionConductor,
+            zoom: 15,
+          ),
+          markers: _markers,
+          myLocationEnabled: true,
+          myLocationButtonEnabled: true,
+          zoomControlsEnabled: false,
+          compassEnabled: true,
+          mapType: MapType.normal,
+        ),
+      ),
+    );
+  }
+
+  // ============================================
+  // 📋 TRIPS LIST WIDGET
+  // ============================================
+  Widget _buildTripsSection() {
+    if (!_estaOnline) {
+      return _buildOfflineMessage();
+    }
+
+    if (_cargando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_viajesPendientes.isEmpty) {
+      return _buildNoTripsMessage();
+    }
+
+    return Column(
+      children: [
+        // Section header
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.list_alt, color: Colors.redAccent),
+              const SizedBox(width: 8),
+              Text(
+                'Viajes Disponibles (${_viajesPendientes.length})',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Trips list
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _cargarViajesPendientes,
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _viajesPendientes.length,
+              itemBuilder: (context, index) {
+                final viaje = _viajesPendientes[index];
+                return _buildTripCard(viaje);
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTripCard(Viaje viaje) {
+    // Calculate distance from driver to pickup
+    final distanciaAlOrigen = Geolocator.distanceBetween(
+      _posicionConductor.latitude,
+      _posicionConductor.longitude,
+      viaje.origenLat,
+      viaje.origenLng,
+    ) / 1000; // Convert to km
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Distance badge
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.green.shade400, Colors.green.shade600],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.near_me, color: Colors.white, size: 16),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${distanciaAlOrigen.toStringAsFixed(1)} km de ti',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Earnings badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.green.shade300),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'C\$',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${viaje.costo.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.green,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
-            child: Row(
+
+            const SizedBox(height: 16),
+
+            // Origin
+            Row(
               children: [
-                Icon(
-                  _estaOnline ? Icons.circle : Icons.circle_outlined,
-                  color: _estaOnline ? Colors.redAccent : Colors.grey,
-                  size: 16,
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.location_on,
+                    color: Colors.green,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  _estaOnline ? 'En línea' : 'Fuera de línea',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Recogida',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        '${viaje.origenLat.toStringAsFixed(4)}, ${viaje.origenLng.toStringAsFixed(4)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+
+            // Destination
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.flag,
+                    color: Colors.red,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Destino',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        '${viaje.destinoLat.toStringAsFixed(4)}, ${viaje.destinoLng.toStringAsFixed(4)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 16),
+
+            // Trip info row
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildTripInfo(
+                  Icons.straighten,
+                  '${viaje.distanciaKm.toStringAsFixed(1)} km',
+                  Colors.blue,
+                ),
+                _buildTripInfo(
+                  Icons.access_time,
+                  '${viaje.duracionMin} min',
+                  Colors.orange,
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 16),
+
+            // Accept button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => _aceptarViaje(viaje),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  elevation: 2,
+                ),
+                child: const Text(
+                  'Aceptar Viaje',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: _estaOnline ? Colors.redAccent : Colors.grey,
+                    color: Colors.white,
                   ),
                 ),
-                const Spacer(),
-                Switch(
-                  value: _estaOnline,
-                  onChanged: (value) => _toggleOnline(),
-                  activeTrackColor: Colors.red.shade200,
-                  activeColor: Colors.redAccent,
-                ),
-              ],
+              ),
             ),
-          ),
-
-          // Content
-          Expanded(
-            child: _estaOnline
-                ? _buildViajesPendientes()
-                : _buildOfflineMessage(),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildTripInfo(IconData icon, String text, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, color: color, size: 18),
+        const SizedBox(width: 6),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+      ],
     );
   }
 
@@ -206,130 +755,79 @@ class _InicioConductorPantallaState
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.offline_bolt, size: 64, color: Colors.grey),
-          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.offline_bolt,
+              size: 64,
+              color: Colors.grey.shade600,
+            ),
+          ),
+          const SizedBox(height: 24),
           const Text(
             'Estás fuera de línea',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Activa el modo en línea para recibir viajes',
+          Text(
+            'Activa el interruptor de arriba\npara comenzar a recibir viajes',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey),
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.grey.shade600,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildViajesPendientes() {
-    if (_cargando) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_viajesPendientes.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.directions_car, size: 64, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text(
-              'No hay viajes disponibles',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+  Widget _buildNoTripsMessage() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Los viajes aparecerán aquí cuando estén disponibles',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey),
+            child: Icon(
+              Icons.directions_car,
+              size: 64,
+              color: Colors.green.shade400,
             ),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _cargarViajesPendientes,
-      child: ListView.builder(
-        itemCount: _viajesPendientes.length,
-        itemBuilder: (context, index) {
-          final viaje = _viajesPendientes[index];
-          return Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on, color: Colors.red),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Origen: (${viaje.origenLat.toStringAsFixed(4)}, ${viaje.origenLng.toStringAsFixed(4)})',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.flag, color: Colors.blue),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Destino: (${viaje.destinoLat.toStringAsFixed(4)}, ${viaje.destinoLng.toStringAsFixed(4)})',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.straighten, color: Colors.redAccent, size: 18),
-                      const SizedBox(width: 8),
-                      Text('${viaje.distanciaKm} km', style: const TextStyle(fontSize: 14)),
-                      const SizedBox(width: 16),
-                      const Icon(Icons.access_time, color: Colors.orange, size: 18),
-                      const SizedBox(width: 8),
-                      Text('${viaje.duracionMin} min', style: const TextStyle(fontSize: 14)),
-                      const SizedBox(width: 16),
-                      const Icon(Icons.attach_money, color: Colors.green, size: 18),
-                      const SizedBox(width: 8),
-                      Text('\$${viaje.costo}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () => _aceptarViaje(viaje),
-                      icon: const Icon(Icons.check_circle, color: Colors.white),
-                      label: const Text('Aceptar Viaje', style: TextStyle(color: Colors.white, fontSize: 16)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            'Buscando viajes...',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
             ),
-          );
-        },
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Los viajes disponibles aparecerán aquí',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.grey.shade600,
+            ),
+          ),
+          const SizedBox(height: 24),
+          const CircularProgressIndicator(color: Colors.green),
+        ],
       ),
     );
   }

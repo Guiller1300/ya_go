@@ -1,7 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../servicios/api_conductor.dart';
+import '../../../configuracion/app_config.dart';
 
 class ViajeAceptadoConductorPantalla extends StatefulWidget {
   final Viaje viaje;
@@ -16,39 +23,372 @@ class ViajeAceptadoConductorPantalla extends StatefulWidget {
 class _ViajeAceptadoConductorPantallaState
     extends State<ViajeAceptadoConductorPantalla> {
   bool _cargando = false;
+  bool _iniciandoViaje = false;
+
+  // 📍 Map variables
+  final Completer<GoogleMapController> _mapController = Completer();
+  LatLng? _posicionConductor;
+  final Set<Marker> _markers = {};
+  final Set<Polyline> _polylines = {};
+  bool _cargandoMapa = true;
+  LatLngBounds? _cameraBounds;
+  bool _cameraBoundsApplied = false;
+  StreamSubscription<Position>? _ubicacionSubscription;
+
+  // ⏱️ Timer
+  int _tiempoTranscurrido = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _inicializarMapa();
+    _iniciarTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _ubicacionSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _iniciarTimer() {
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted) {
+        setState(() => _tiempoTranscurrido++);
+      }
+    });
+  }
+
+  String _formatearTiempo(int segundos) {
+    final minutos = segundos ~/ 60;
+    final segs = segundos % 60;
+    return '${minutos.toString().padLeft(2, '0')}:${segs.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _inicializarMapa() async {
+    try {
+      final posicion = await Geolocator.getCurrentPosition();
+      _posicionConductor = LatLng(posicion.latitude, posicion.longitude);
+
+      _actualizarMarkerConductor(_posicionConductor!);
+      await _reportarUbicacionAlServidor(_posicionConductor!);
+
+      _markers.add(
+        Marker(
+          markerId: const MarkerId('origen'),
+          position: LatLng(widget.viaje.origenLat, widget.viaje.origenLng),
+          icon: BitmapDescriptor.defaultMarkerWithHue(
+            BitmapDescriptor.hueGreen,
+          ),
+          infoWindow: const InfoWindow(title: 'Punto de recogida'),
+        ),
+      );
+
+      _markers.add(
+        Marker(
+          markerId: const MarkerId('destino'),
+          position: LatLng(widget.viaje.destinoLat, widget.viaje.destinoLng),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+          infoWindow: const InfoWindow(title: 'Destino'),
+        ),
+      );
+
+      await _obtenerRuta();
+
+      final bounds = _calcularBounds([
+        _posicionConductor!,
+        LatLng(widget.viaje.origenLat, widget.viaje.origenLng),
+        LatLng(widget.viaje.destinoLat, widget.viaje.destinoLng),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _cameraBounds = bounds;
+          _cameraBoundsApplied = false;
+          _cargandoMapa = false;
+        });
+      }
+
+      _iniciarSeguimientoUbicacion();
+    } catch (e) {
+      debugPrint('Error inicializando mapa: $e');
+      if (mounted) {
+        setState(() => _cargandoMapa = false);
+      }
+    }
+  }
+
+  LatLngBounds _calcularBounds(List<LatLng> positions) {
+    double minLat = positions.first.latitude;
+    double maxLat = positions.first.latitude;
+    double minLng = positions.first.longitude;
+    double maxLng = positions.first.longitude;
+
+    for (var pos in positions) {
+      if (pos.latitude < minLat) minLat = pos.latitude;
+      if (pos.latitude > maxLat) maxLat = pos.latitude;
+      if (pos.longitude < minLng) minLng = pos.longitude;
+      if (pos.longitude > maxLng) maxLng = pos.longitude;
+    }
+
+    return LatLngBounds(
+      southwest: LatLng(minLat, minLng),
+      northeast: LatLng(maxLat, maxLng),
+    );
+  }
+
+  Future<void> _obtenerRuta() async {
+    if (_posicionConductor == null) return;
+
+    try {
+      final url = Uri.parse(
+        'https://maps.googleapis.com/maps/api/directions/json?'
+        'origin=${_posicionConductor!.latitude},${_posicionConductor!.longitude}&'
+        'destination=${widget.viaje.origenLat},${widget.viaje.origenLng}&'
+        'mode=driving&'
+        'key=${AppConfig.googleMapsApiKey}',
+      );
+
+      final response = await http.get(url);
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+
+        if (data['routes'] != null && data['routes'].isNotEmpty) {
+          final polylinePoints =
+              data['routes'][0]['overview_polyline']['points'];
+          final List<LatLng> puntos = _decodePolyline(polylinePoints);
+
+          setState(() {
+            _polylines.add(
+              Polyline(
+                polylineId: const PolylineId('ruta_a_origen'),
+                points: puntos,
+                color: Colors.blue,
+                width: 5,
+              ),
+            );
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error obteniendo ruta: $e');
+    }
+  }
+
+  List<LatLng> _decodePolyline(String encoded) {
+    List<LatLng> points = [];
+    int index = 0, len = encoded.length;
+    int lat = 0, lng = 0;
+
+    while (index < len) {
+      int b, shift = 0, result = 0;
+      do {
+        b = encoded.codeUnitAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      int dlat = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+      lat += dlat;
+
+      shift = 0;
+      result = 0;
+      do {
+        b = encoded.codeUnitAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      int dlng = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+      lng += dlng;
+
+      points.add(LatLng(lat / 1E5, lng / 1E5));
+    }
+
+    return points;
+  }
+
+  void _iniciarSeguimientoUbicacion() {
+    _ubicacionSubscription?.cancel();
+    const settings = LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 8,
+    );
+    _ubicacionSubscription =
+        Geolocator.getPositionStream(locationSettings: settings).listen(
+      (posicion) {
+        final latLng = LatLng(posicion.latitude, posicion.longitude);
+        _posicionConductor = latLng;
+        if (mounted) {
+          setState(() => _actualizarMarkerConductor(latLng));
+        } else {
+          _actualizarMarkerConductor(latLng);
+        }
+        unawaited(_reportarUbicacionAlServidor(latLng));
+      },
+    );
+  }
+
+  Future<void> _reportarUbicacionAlServidor(LatLng posicion) async {
+    final id = widget.viaje.idViaje;
+    if (id == null) return;
+    await ApiConductor.actualizarUbicacion(
+      id,
+      posicion.latitude,
+      posicion.longitude,
+    );
+  }
+
+  void _actualizarMarkerConductor(LatLng posicion) {
+    _markers.removeWhere(
+      (marker) => marker.markerId == const MarkerId('conductor'),
+    );
+    _markers.add(
+      Marker(
+        markerId: const MarkerId('conductor'),
+        position: posicion,
+        icon: BitmapDescriptor.defaultMarkerWithHue(
+          BitmapDescriptor.hueAzure,
+        ),
+        infoWindow: const InfoWindow(title: 'Tu ubicaci��n'),
+      ),
+    );
+  }
+
+  Future<void> _llamarCliente() async {
+    // TODO: Get client phone from viaje model when available
+    final phoneNumber = '50587654321'; // Placeholder
+    final url = Uri.parse('tel:$phoneNumber');
+
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url);
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se puede realizar la llamada')),
+        );
+      }
+    }
+  }
+
+  Future<void> _abrirNavegacion() async {
+    final lat = widget.viaje.origenLat;
+    final lng = widget.viaje.origenLng;
+
+    final List<Uri> opciones = [
+      Uri.parse('google.navigation:q=$lat,$lng&mode=d'),
+      Uri.parse('comgooglemaps://?daddr=$lat,$lng&directionsmode=driving'),
+      Uri.parse(
+        'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng',
+      ),
+    ];
+
+    for (final uri in opciones) {
+      try {
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+          return;
+        }
+      } catch (_) {
+        // Ignorar y probar la siguiente opcion
+      }
+    }
+
+    if (!mounted) return;
+    await _mostrarAvisoInicioViaje(
+      titulo: 'No se pudo abrir la navegacion',
+      mensaje:
+          'Instala Google Maps u otra app de navegacion para poder guiarte al punto de recogida.',
+      icono: Icons.map_outlined,
+      color: Colors.redAccent,
+    );
+  }
 
   Future<void> _iniciarViaje() async {
     if (widget.viaje.idViaje == null) return;
 
-    setState(() => _cargando = true);
+    setState(() => _iniciandoViaje = true);
+
+    const double distanciaMinimaMetros = 80;
+    try {
+      final posicionActual = await Geolocator.getCurrentPosition();
+      _posicionConductor = LatLng(
+        posicionActual.latitude,
+        posicionActual.longitude,
+      );
+      final distancia = Geolocator.distanceBetween(
+        posicionActual.latitude,
+        posicionActual.longitude,
+        widget.viaje.origenLat,
+        widget.viaje.origenLng,
+      );
+
+      if (distancia > distanciaMinimaMetros) {
+        await _mostrarAvisoInicioViaje(
+          titulo: 'Aun estás lejos',
+          mensaje:
+              'Necesitas estar más cerca del punto de recogida para iniciar el viaje.\n',
+          icono: Icons.social_distance,
+          color: Colors.orange,
+        );
+        setState(() => _iniciandoViaje = false);
+        return;
+      }
+    } catch (e) {
+      await _mostrarAvisoInicioViaje(
+        titulo: 'No pudimos ubicarte',
+        mensaje: 'Activa el GPS y vuelve a intentarlo.',
+        icono: Icons.location_off,
+        color: Colors.redAccent,
+      );
+      setState(() => _iniciandoViaje = false);
+      return;
+    }
+
     // TODO: Implement start trip API call when available
-    // For now, just navigate to in-progress screen
+    await Future.delayed(const Duration(seconds: 1));
+
     if (mounted) {
       context.push('/conductor/viaje_en_progreso', extra: widget.viaje);
     }
-    setState(() => _cargando = false);
+
+    setState(() => _iniciandoViaje = false);
   }
 
-  Future<void> _finalizarViaje() async {
-    if (widget.viaje.idViaje == null) return;
-
-    setState(() => _cargando = true);
-    final resultado = await ApiConductor.finalizarViaje(widget.viaje.idViaje!);
-
-    setState(() => _cargando = false);
-
-    if (resultado['exito'] == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Viaje finalizado')));
-      context.go('/conductor/inicio');
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(resultado['mensaje'] ?? 'Error al finalizar viaje'),
+  Future<void> _cancelarViaje() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Cancelar viaje?'),
+        content: const Text(
+          '¿Estás seguro de que quieres cancelar este viaje?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('No'),
           ),
-        );
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar == true && mounted) {
+      setState(() => _cargando = true);
+
+      // TODO: Implement cancel trip API
+      await Future.delayed(const Duration(seconds: 1));
+
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Viaje cancelado')));
+        context.go('/conductor/inicio');
       }
     }
   }
@@ -56,177 +396,416 @@ class _ViajeAceptadoConductorPantallaState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Viaje Aceptado'),
-        backgroundColor: Colors.green,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      backgroundColor: Colors.grey.shade100,
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Trip status
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.green.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.green),
+            // ============================================
+            // 📱 HEADER
+            // ============================================
+            _buildHeader(),
+
+            // ============================================
+            // 🗺️ MAP
+            // ============================================
+            Expanded(flex: 3, child: _buildMap()),
+
+            // ============================================
+            // 📋 TRIP INFO & ACTIONS
+            // ============================================
+            _buildBottomSheet(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    final distancia =
+        Geolocator.distanceBetween(
+          _posicionConductor?.latitude ?? widget.viaje.origenLat,
+          _posicionConductor?.longitude ?? widget.viaje.origenLng,
+          widget.viaje.origenLat,
+          widget.viaje.origenLng,
+        ) /
+        1000;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.green.shade700, Colors.green.shade500],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+                onPressed: () => context.go('/conductor/inicio'),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle, color: Colors.green, size: 24),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Viaje Aceptado',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.green,
-                    ),
+              const Expanded(
+                child: Text(
+                  'VIAJE ACEPTADO',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                    letterSpacing: 1.2,
                   ),
-                ],
+                  textAlign: TextAlign.center,
+                ),
               ),
-            ),
+              const SizedBox(width: 48),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _buildHeaderStat(
+                Icons.near_me,
+                '${distancia.toStringAsFixed(1)} km',
+                'Distancia',
+              ),
+              _buildHeaderStat(
+                Icons.timer,
+                _formatearTiempo(_tiempoTranscurrido),
+                'Tiempo',
+              ),
+              _buildHeaderStat(
+                Icons.attach_money,
+                'C\$ ${widget.viaje.costo.toStringAsFixed(0)}',
+                'Ganancia',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
-            const SizedBox(height: 24),
+  Widget _buildHeaderStat(IconData icon, String value, String label) {
+    return Column(
+      children: [
+        Icon(icon, color: Colors.white, size: 22),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
+        ),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            color: Colors.white.withValues(alpha: 0.9),
+          ),
+        ),
+      ],
+    );
+  }
 
-            // Trip details
-            const Text(
-              'Detalles del Viaje',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
+  Widget _buildMap() {
+    if (_cargandoMapa) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+    return Container(
+      margin: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: GoogleMap(
+          onMapCreated: _onMapCreated,
+          initialCameraPosition: CameraPosition(
+            target:
+                _posicionConductor ??
+                LatLng(widget.viaje.origenLat, widget.viaje.origenLng),
+            zoom: 14,
+          ),
+          markers: _markers,
+          polylines: _polylines,
+          myLocationEnabled: true,
+          myLocationButtonEnabled: true,
+          zoomControlsEnabled: false,
+          compassEnabled: true,
+          mapType: MapType.normal,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomSheet() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.15),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Pickup location
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.location_on,
+                  color: Colors.green,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Origin
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on, color: Colors.red),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Origen',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                'Lat: ${widget.viaje.origenLat.toStringAsFixed(4)}, Lng: ${widget.viaje.origenLng.toStringAsFixed(4)}',
-                                style: const TextStyle(color: Colors.grey),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    const Text(
+                      'Punto de recogida',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-
-                    const Divider(height: 24),
-
-                    // Destination
-                    Row(
-                      children: [
-                        const Icon(Icons.flag, color: Colors.blue),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Destino',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                'Lat: ${widget.viaje.destinoLat.toStringAsFixed(4)}, Lng: ${widget.viaje.destinoLng.toStringAsFixed(4)}',
-                                style: const TextStyle(color: Colors.grey),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const Divider(height: 24),
-
-                    // Trip info
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        Column(
-                          children: [
-                            const Icon(Icons.straighten, color: Colors.green),
-                            Text('${widget.viaje.distanciaKm} km'),
-                          ],
-                        ),
-                        Column(
-                          children: [
-                            const Icon(Icons.access_time, color: Colors.orange),
-                            Text('${widget.viaje.duracionMin} min'),
-                          ],
-                        ),
-                        Column(
-                          children: [
-                            const Icon(Icons.attach_money, color: Colors.green),
-                            Text('\$${widget.viaje.costo}'),
-                          ],
-                        ),
-                      ],
+                    const SizedBox(height: 2),
+                    Text(
+                      '${widget.viaje.origenLat.toStringAsFixed(4)}, ${widget.viaje.origenLng.toStringAsFixed(4)}',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
+            ],
+          ),
 
-            const Spacer(),
+          const SizedBox(height: 20),
 
-            // Action buttons
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _cargando ? null : _iniciarViaje,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                    child: _cargando
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text('Iniciar Viaje'),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _cargando ? null : _finalizarViaje,
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      side: const BorderSide(color: Colors.red),
-                    ),
-                    child: const Text(
-                      'Finalizar Viaje',
-                      style: TextStyle(color: Colors.red),
+          // Action buttons row
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _llamarCliente,
+                  icon: const Icon(Icons.phone, size: 20),
+                  label: const Text('Llamar'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(color: Colors.green.shade300, width: 2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _abrirNavegacion,
+                  icon: const Icon(Icons.navigation, size: 20),
+                  label: const Text('Navegar'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(color: Colors.blue.shade300, width: 2),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Start trip button
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _iniciandoViaje ? null : _iniciarViaje,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 2,
+              ),
+              child: _iniciandoViaje
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Text(
+                      'Iniciar Viaje',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
             ),
+          ),
 
-            const SizedBox(height: 16),
+          const SizedBox(height: 8),
 
-            // Back button
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => context.go('/conductor/inicio'),
-                child: const Text('Volver al Inicio'),
+          // Cancel button
+          TextButton(
+            onPressed: _cancelarViaje,
+            child: const Text(
+              'Cancelar viaje',
+              style: TextStyle(
+                color: Colors.red,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onMapCreated(GoogleMapController controller) async {
+    if (!_mapController.isCompleted) {
+      _mapController.complete(controller);
+    }
+
+    if (_cameraBounds != null && !_cameraBoundsApplied) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      await controller.animateCamera(
+        CameraUpdate.newLatLngBounds(_cameraBounds!, 80),
+      );
+      if (mounted) {
+        setState(() => _cameraBoundsApplied = true);
+      }
+    }
+  }
+
+  Future<void> _mostrarAvisoInicioViaje({
+    required String titulo,
+    required String mensaje,
+    required IconData icono,
+    required Color color,
+  }) async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 12,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.15),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icono, color: color, size: 28),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      titulo,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                mensaje,
+                style: const TextStyle(fontSize: 15, color: Colors.black87),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: color,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Entendido',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -46,6 +46,46 @@ class ApiViajes {
   }
 
   // ============================================
+  // 🚕 OBTENER UBICACIÓN DEL CONDUCTOR
+  // ============================================
+  static Future<Map<String, dynamic>?> obtenerUbicacionConductor(
+    int idViaje,
+  ) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return null;
+      }
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/ubicacion/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final latKey = data.containsKey('latitud') ? 'latitud' : 'Latitud';
+        final lngKey =
+            data.containsKey('longitud') ? 'longitud' : 'Longitud';
+        final timeKey =
+            data.containsKey('actualizado') ? 'actualizado' : 'Actualizado';
+
+        return {
+          'latitud': (data[latKey] as num).toDouble(),
+          'longitud': (data[lngKey] as num).toDouble(),
+          'actualizado': data[timeKey],
+        };
+      }
+    } catch (e) {
+      debugPrint('Error obteniendo ubicación del conductor: $e');
+    }
+    return null;
+  }
+
+  // ============================================
   // 🚗 1️⃣ SOLICITAR VIAJE
   // ============================================
   static Future<Map<String, dynamic>> solicitarViaje(Viaje viaje) async {

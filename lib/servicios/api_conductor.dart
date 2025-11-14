@@ -112,4 +112,36 @@ class ApiConductor {
       return {'exito': false, 'mensaje': 'Error: $e'};
     }
   }
+
+  // ============================================
+  // 🚕 REPORTAR UBICACIÓN EN TIEMPO REAL
+  // ============================================
+  static Future<bool> actualizarUbicacion(
+    int idViaje,
+    double latitud,
+    double longitud,
+  ) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return false;
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/ubicacion/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'latitud': latitud,
+          'longitud': longitud,
+        }),
+      );
+
+      return response.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
 }

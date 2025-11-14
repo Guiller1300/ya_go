@@ -1,13 +1,17 @@
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
+import 'dart:math';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
+import 'package:http/http.dart' as http;
 import 'busqueda_destino_pantalla.dart';
 import '../../../proveedores/estado_viaje_proveedor.dart';
 import '../../widgets/menu_lateral_widget.dart';
+import '../../../configuracion/app_config.dart';
 
 class InicioPantalla extends StatefulWidget {
   const InicioPantalla({super.key});
@@ -29,6 +33,35 @@ class _InicioPantallaState extends State<InicioPantalla>
   late AnimationController _animacionMenu;
   late Animation<double> _rotacionIcono;
 
+  // 🆕 UX State: track pickup and destination selection
+  bool _pickupSelected = false;
+  bool _destinationSelected = false;
+  String _pickupLabel = 'Usar mi ubicación actual';
+  String _destinationLabel = 'Escribe una dirección o lugar';
+
+  // 🆕 Track user's actual location vs map center
+  LatLng? _ubicacionUsuario; // Real user location
+  bool _mapMovedByUser = false; // Track if user moved the map
+
+  // 💰 Price and time estimation
+  double _distanciaKm = 0.0;
+  int _tiempoEstimadoMin = 0;
+  int _costoEstimado = 0;
+  int _costoEstimadoMax = 0;
+
+  // 🚗 Simulated caponeras markers
+  final Set<Marker> _caponerasMarkers = {};
+  Timer? _caponerasAnimationTimer;
+  final List<LatLng> _caponerasPositions = [];
+  final List<List<LatLng>> _caponerasRutas = []; // Ruta que sigue cada caponera
+  final List<int> _caponerasIndiceRuta = []; // Índice actual en la ruta
+  final List<double> _caponerasRotacion = []; // Rotación de cada caponera
+  final List<double> _caponerasProgress =
+      []; // Progress from 0 to 1 between current and next point
+  final Set<int> _caponerasRutasEnProgreso =
+      {}; // Evita rutas duplicadas en paralelo
+  BitmapDescriptor? _caponeraIcon; // Custom icon for caponeras
+
   @override
   void initState() {
     super.initState();
@@ -40,12 +73,22 @@ class _InicioPantallaState extends State<InicioPantalla>
       begin: 0,
       end: 0.5,
     ).animate(CurvedAnimation(parent: _animacionMenu, curve: Curves.easeInOut));
+    _cargarIconoCaponera();
     _obtenerUbicacion();
+  }
+
+  // 🚗 Load custom caponera icon
+  Future<void> _cargarIconoCaponera() async {
+    _caponeraIcon = await BitmapDescriptor.asset(
+      const ImageConfiguration(size: Size(48, 48)),
+      'assets/icons/mototaxi.png',
+    );
   }
 
   @override
   void dispose() {
     _animacionMenu.dispose();
+    _caponerasAnimationTimer?.cancel();
     super.dispose();
   }
 
@@ -73,7 +116,12 @@ class _InicioPantallaState extends State<InicioPantalla>
     final posicion = await Geolocator.getCurrentPosition();
     setState(() {
       _posicionInicial = LatLng(posicion.latitude, posicion.longitude);
+      _ubicacionUsuario = LatLng(
+        posicion.latitude,
+        posicion.longitude,
+      ); // Save real user location
       _cargandoUbicacion = false;
+      _pickupSelected = true; // Auto-select pickup on location load
     });
 
     final controller = await _mapController.future;
@@ -81,6 +129,9 @@ class _InicioPantallaState extends State<InicioPantalla>
       CameraUpdate.newLatLngZoom(_posicionInicial, 16),
     );
     _obtenerDireccionDesdeLatLng(_posicionInicial);
+
+    // 🚗 Generate random caponeras around user
+    _generarCaponerasAleatorias(_posicionInicial);
   }
 
   // 🔁 Recentrar en mi ubicación
@@ -89,6 +140,15 @@ class _InicioPantallaState extends State<InicioPantalla>
     final controller = await _mapController.future;
     final nueva = LatLng(posicion.latitude, posicion.longitude);
     await controller.animateCamera(CameraUpdate.newLatLngZoom(nueva, 16));
+    setState(() {
+      _ubicacionUsuario = nueva;
+      _posicionInicial = nueva;
+      _pickupSelected = true;
+      _pickupLabel = 'Mi ubicación actual';
+      _mapMovedByUser = false;
+      _destinationSelected = false;
+      _destinationLabel = 'Escribe una dirección o lugar';
+    });
     _obtenerDireccionDesdeLatLng(nueva);
   }
 
@@ -124,32 +184,366 @@ class _InicioPantallaState extends State<InicioPantalla>
     }
   }
 
-  // 🎯 Ir a una sugerencia
-  Future<void> _irA(String texto) async {
-    try {
-      final resultados = await locationFromAddress(
-        "$texto, Managua, Nicaragua",
-      );
-      if (resultados.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("No se encontró: $texto")));
-        return;
-      }
-      final loc = resultados.first;
-      final controller = await _mapController.future;
-      await controller.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 16),
-      );
+  // 📏 Calculate distance between two coordinates (in meters)
+  double _calcularDistancia(LatLng from, LatLng to) {
+    return Geolocator.distanceBetween(
+      from.latitude,
+      from.longitude,
+      to.latitude,
+      to.longitude,
+    );
+  }
+
+  // 💰 Calculate price and time estimation based on distance
+  void _calcularPrecioYTiempo() {
+    if (_ubicacionUsuario == null || !_destinationSelected) {
       setState(() {
-        _direccionSeleccionada = texto;
+        _distanciaKm = 0.0;
+        _tiempoEstimadoMin = 0;
+        _costoEstimado = 0;
+        _costoEstimadoMax = 0;
       });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text("Error ubicando “$texto”")));
+      return;
+    }
+
+    // Calculate distance in km
+    final distanciaMetros = _calcularDistancia(_ubicacionUsuario!, _posicionInicial);
+    _distanciaKm = distanciaMetros / 1000;
+
+    // Calculate time (assuming 25 km/h average speed)
+    final tiempoMin = (_distanciaKm / 25 * 60).clamp(1, 120);
+    _tiempoEstimadoMin = tiempoMin.round();
+
+    // Calculate cost (same formula as resumen_viaje_pantalla)
+    const double costoBase = 30; // tarifa mínima
+    const double costoPorKm = 15; // tarifa variable
+    final double costoFinal = costoBase + (_distanciaKm * costoPorKm);
+
+    // Round to nearest multiple of 5
+    final int costoRedondeado = (costoFinal / 5).round() * 5;
+
+    // Create a range (±10 córdobas)
+    setState(() {
+      _costoEstimado = (costoRedondeado - 10).clamp(30, 1000);
+      _costoEstimadoMax = (costoRedondeado + 10).clamp(30, 1000);
+    });
+  }
+
+  // 🚗 Generate random caponera positions around user location
+  Future<void> _generarCaponerasAleatorias(LatLng centro) async {
+    final random = Random();
+    _caponerasPositions.clear();
+    _caponerasRutas.clear();
+    _caponerasIndiceRuta.clear();
+    _caponerasRotacion.clear();
+    _caponerasProgress.clear();
+    _caponerasRutasEnProgreso.clear();
+
+    // Generate 10 random caponeras
+    for (int i = 0; i < 10; i++) {
+      // Random distance: 500m - 1500m from center (longer distances = main roads)
+      final distanceMeters = 500 + random.nextDouble() * 1000;
+      final angle = random.nextDouble() * 2 * pi;
+
+      final latOffset = (distanceMeters / 111000) * cos(angle);
+      final lngOffset =
+          (distanceMeters / (111000 * cos(centro.latitude * pi / 180))) *
+          sin(angle);
+
+      final puntoInicio = LatLng(
+        centro.latitude + latOffset,
+        centro.longitude + lngOffset,
+      );
+
+      // Generate a random destination for this caponera (longer routes)
+      final distanceDestino = 800 + random.nextDouble() * 1200;
+      final angleDestino = random.nextDouble() * 2 * pi;
+
+      final latOffsetDest = (distanceDestino / 111000) * cos(angleDestino);
+      final lngOffsetDest =
+          (distanceDestino / (111000 * cos(centro.latitude * pi / 180))) *
+          sin(angleDestino);
+
+      final puntoDestino = LatLng(
+        centro.latitude + latOffsetDest,
+        centro.longitude + lngOffsetDest,
+      );
+
+      // Get route from Google Directions API
+      final ruta = await _obtenerRutaEntrePuntos(puntoInicio, puntoDestino);
+
+      if (ruta.isNotEmpty) {
+        _caponerasPositions.add(ruta.first);
+        _caponerasRutas.add(ruta);
+        _caponerasIndiceRuta.add(0);
+        _caponerasRotacion.add(0.0);
+        _caponerasProgress.add(0.0);
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _actualizarMarcadoresCaponeras();
+      });
+      _iniciarAnimacionCaponeras();
+    }
+  }
+
+  // 🚗 Get route between two points using Google Directions API
+  Future<List<LatLng>> _obtenerRutaEntrePuntos(
+    LatLng origen,
+    LatLng destino,
+  ) async {
+    try {
+      final url = Uri.parse(
+        'https://maps.googleapis.com/maps/api/directions/json?'
+        'origin=${origen.latitude},${origen.longitude}&'
+        'destination=${destino.latitude},${destino.longitude}&'
+        'mode=driving&'
+        'avoid=tolls&'
+        'alternatives=false&'
+        'key=${AppConfig.googleMapsApiKey}',
+      );
+
+      final response = await http.get(url);
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+
+        if (data['routes'] != null && data['routes'].isNotEmpty) {
+          final route = data['routes'][0];
+          final polylinePoints = route['overview_polyline']['points'];
+
+          // Decode the polyline to get actual road points
+          final List<LatLng> puntos = _decodePolyline(polylinePoints);
+
+          // Interpolate more points between each consecutive pair for smoother movement
+          final List<LatLng> puntosInterpolados = [];
+          for (int i = 0; i < puntos.length - 1; i++) {
+            final interpolated = _interpolarPuntos(
+              puntos[i],
+              puntos[i + 1],
+              5,
+            ); // 5 points between each pair for smooth movement
+            puntosInterpolados.addAll(interpolated);
+            if (i < puntos.length - 2) {
+              // Remove duplicate end point except for the last one
+              puntosInterpolados.removeLast();
+            }
+          }
+
+          // Make route loop by adding reverse path (back to start)
+          final List<LatLng> reversePath = [];
+          for (int i = puntosInterpolados.length - 1; i > 0; i--) {
+            reversePath.add(puntosInterpolados[i]);
+          }
+          puntosInterpolados.addAll(reversePath);
+
+          return puntosInterpolados;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error obteniendo ruta: $e');
+    }
+
+    // Fallback: return simple straight line with interpolation (make it a loop)
+    final straightLine = _interpolarPuntos(origen, destino, 20);
+    final reverseLine = straightLine.reversed.toList();
+    // Remove duplicate at connection point
+    reverseLine.removeAt(0);
+    return straightLine + reverseLine;
+  }
+
+  // 🚗 Decode polyline from Google Directions API
+  List<LatLng> _decodePolyline(String encoded) {
+    List<LatLng> points = [];
+    int index = 0, len = encoded.length;
+    int lat = 0, lng = 0;
+
+    while (index < len) {
+      int b, shift = 0, result = 0;
+      do {
+        b = encoded.codeUnitAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      int dlat = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+      lat += dlat;
+
+      shift = 0;
+      result = 0;
+      do {
+        b = encoded.codeUnitAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      int dlng = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+      lng += dlng;
+
+      points.add(LatLng(lat / 1E5, lng / 1E5));
+    }
+
+    return points;
+  }
+
+  // 🚗 Interpolate points between two locations
+  List<LatLng> _interpolarPuntos(LatLng inicio, LatLng fin, int numPuntos) {
+    final List<LatLng> puntos = [];
+    for (int i = 0; i <= numPuntos; i++) {
+      final t = i / numPuntos;
+      final lat = inicio.latitude + (fin.latitude - inicio.latitude) * t;
+      final lng = inicio.longitude + (fin.longitude - inicio.longitude) * t;
+      puntos.add(LatLng(lat, lng));
+    }
+    return puntos;
+  }
+
+  // 🚗 Calculate bearing between two points
+  double _calcularAngulo(LatLng from, LatLng to) {
+    final lat1 = from.latitude * pi / 180;
+    final lat2 = to.latitude * pi / 180;
+    final dLng = (to.longitude - from.longitude) * pi / 180;
+
+    final y = sin(dLng) * cos(lat2);
+    final x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng);
+    final bearing = atan2(y, x);
+
+    return (bearing * 180 / pi + 360) % 360;
+  }
+
+  // 🚗 Update caponera markers on map
+  void _actualizarMarcadoresCaponeras() {
+    _caponerasMarkers.clear();
+
+    for (int i = 0; i < _caponerasPositions.length; i++) {
+      _caponerasMarkers.add(
+        Marker(
+          markerId: MarkerId('caponera_$i'),
+          position: _caponerasPositions[i],
+          icon: _caponeraIcon ?? BitmapDescriptor.defaultMarkerWithHue(
+            BitmapDescriptor.hueYellow,
+          ),
+          anchor: const Offset(0.5, 0.5),
+        ),
+      );
+    }
+  }
+
+  // 🚗 Start animation timer for caponeras
+  void _iniciarAnimacionCaponeras() {
+    _caponerasAnimationTimer?.cancel();
+
+    // Update positions every 50ms for smooth, continuous movement
+    _caponerasAnimationTimer = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+
+        // Move each caponera smoothly along their route
+        for (int i = 0; i < _caponerasPositions.length; i++) {
+          if (i >= _caponerasRutas.length || i >= _caponerasProgress.length)
+            continue;
+
+          final ruta = _caponerasRutas[i];
+          if (ruta.isEmpty) continue;
+
+          final indiceActual = _caponerasIndiceRuta[i];
+
+          // Check if we reached the end of the route
+          if (indiceActual + 1 >= ruta.length) {
+            // Loop back to beginning of route (routes are now loops)
+            _caponerasIndiceRuta[i] = 0;
+            _caponerasProgress[i] = 0.0;
+            // Generate new route in background (async)
+            _generarNuevaRutaParaCaponera(i);
+            continue;
+          }
+
+          // Interpolate between current and next point
+          final currentPos = ruta[indiceActual];
+          final nextPos = ruta[indiceActual + 1];
+          final progress = _caponerasProgress[i];
+
+          final lat =
+              currentPos.latitude +
+              (nextPos.latitude - currentPos.latitude) * progress;
+          final lng =
+              currentPos.longitude +
+              (nextPos.longitude - currentPos.longitude) * progress;
+
+          _caponerasPositions[i] = LatLng(lat, lng);
+
+          // Update rotation based on direction of current segment
+          _caponerasRotacion[i] = _calcularAngulo(currentPos, nextPos);
+
+          // Increase progress - smaller increments for smoother movement
+          _caponerasProgress[i] += 0.02; // Slower, continuous movement
+
+          // If progress complete, move to next segment
+          if (_caponerasProgress[i] >= 1.0) {
+            _caponerasIndiceRuta[i] = indiceActual + 1;
+            _caponerasProgress[i] = 0.0;
+          }
+        }
+
+        setState(() {
+          _actualizarMarcadoresCaponeras();
+        });
+      },
+    );
+  }
+
+  // 🚗 Generate new route for a specific caponera
+  Future<void> _generarNuevaRutaParaCaponera(int indice) async {
+    if (_ubicacionUsuario == null ||
+        indice >= _caponerasPositions.length ||
+        _caponerasRutasEnProgreso.contains(indice)) {
+      return;
+    }
+
+    _caponerasRutasEnProgreso.add(indice);
+
+    final random = Random();
+    final centro = _ubicacionUsuario!;
+
+    // Random destination near user (longer distance for main roads)
+    final distanceDestino = 800 + random.nextDouble() * 1200;
+    final angleDestino = random.nextDouble() * 2 * pi;
+
+    final latOffsetDest = (distanceDestino / 111000) * cos(angleDestino);
+    final lngOffsetDest =
+        (distanceDestino / (111000 * cos(centro.latitude * pi / 180))) *
+        sin(angleDestino);
+
+    final puntoDestino = LatLng(
+      centro.latitude + latOffsetDest,
+      centro.longitude + lngOffsetDest,
+    );
+
+    // Get new route
+    try {
+      final ruta = await _obtenerRutaEntrePuntos(
+        _caponerasPositions[indice],
+        puntoDestino,
+      );
+
+      if (ruta.isNotEmpty && indice < _caponerasRutas.length) {
+        _caponerasRutas[indice] = ruta;
+        _caponerasIndiceRuta[indice] = 0;
+        _caponerasProgress[indice] = 0.0;
+
+        if (indice < _caponerasRotacion.length) {
+          _caponerasRotacion[indice] = 0.0;
+        }
+        if (indice < _caponerasPositions.length) {
+          _caponerasPositions[indice] = ruta.first;
+        }
+      }
+    } finally {
+      _caponerasRutasEnProgreso.remove(indice);
     }
   }
 
@@ -168,6 +562,9 @@ class _InicioPantallaState extends State<InicioPantalla>
       backgroundColor: Colors.white,
       body: Stack(
         children: [
+          // ============================================
+          // 🗺️ MAP SECTION
+          // ============================================
           _cargandoUbicacion
               ? const Center(child: CircularProgressIndicator())
               : GoogleMap(
@@ -176,17 +573,45 @@ class _InicioPantallaState extends State<InicioPantalla>
                     target: _posicionInicial,
                     zoom: 15,
                   ),
+                  markers: _caponerasMarkers, // 🚗 Add caponera markers
                   myLocationEnabled: true,
                   myLocationButtonEnabled: false,
                   zoomControlsEnabled: false,
                   compassEnabled: false,
                   onMapCreated: (controller) =>
                       _mapController.complete(controller),
-                  onCameraMove: (pos) => _posicionInicial = pos.target,
-                  onCameraIdle: () =>
-                      _obtenerDireccionDesdeLatLng(_posicionInicial),
+                  onCameraMove: (pos) {
+                    setState(() {
+                      _posicionInicial = pos.target;
+                      // If we have user location and map center differs, user moved the map
+                      if (_ubicacionUsuario != null) {
+                        final distance = _calcularDistancia(
+                          _ubicacionUsuario!,
+                          pos.target,
+                        );
+                        if (distance > 50) {
+                          // More than 50 meters away
+                          _mapMovedByUser = true;
+                        }
+                      }
+                    });
+                  },
+                  onCameraIdle: () async {
+                    await _obtenerDireccionDesdeLatLng(_posicionInicial);
+                    // If user moved map, mark this as destination
+                    if (_mapMovedByUser && mounted) {
+                      setState(() {
+                        _destinationSelected = true;
+                        _destinationLabel =
+                            _direccionActual ?? 'Destino seleccionado';
+                      });
+                      // Calculate price and time when destination changes
+                      _calcularPrecioYTiempo();
+                    }
+                  },
                 ),
 
+          // 📍 Center pin on map
           Center(
             child: Stack(
               alignment: Alignment.center,
@@ -213,198 +638,502 @@ class _InicioPantallaState extends State<InicioPantalla>
             ),
           ),
 
-          // 🔍 BARRA DE BÚSQUEDA + BOTÓN MENU CON ANIMACIÓN
-          // Dentro del Positioned (barra superior)
+          // 🏷️ Badge showing nearby caponeras
+          if (!_mapMovedByUser &&
+              _caponerasPositions
+                  .isNotEmpty) // Only show when user hasn't moved the map
+            Positioned(
+              top: 120,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.2),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.local_taxi,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${_caponerasPositions.length} caponeras cerca de vos',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // 📍 User location indicator (blue dot) - shows when map is moved
+          if (_ubicacionUsuario != null && _mapMovedByUser)
+            Positioned(
+              bottom: 280,
+              right: 20,
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.2),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: Colors.blue,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+            ),
+
+          // ============================================
+          // 📋 HEADER: Menu + Search Card
+          // ============================================
           Positioned(
             top: 50,
             left: 15,
             right: 15,
-            child: Row(
+            child: Column(
               children: [
-                AnimatedBuilder(
-                  animation: _rotacionIcono,
-                  builder: (context, child) {
-                    return Transform.rotate(
-                      angle: _rotacionIcono.value * 3.1416,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.15),
-                              blurRadius: 6,
-                              offset: const Offset(0, 3),
+                // Menu button row
+                Row(
+                  children: [
+                    AnimatedBuilder(
+                      animation: _rotacionIcono,
+                      builder: (context, child) {
+                        return Transform.rotate(
+                          angle: _rotacionIcono.value * 3.1416,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.15),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: IconButton(
-                          // 🔴 color cambiado a rojo institucional
-                          icon: const Icon(Icons.menu, color: Colors.redAccent),
-                          onPressed: () =>
-                              _scaffoldKey.currentState?.openDrawer(),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 10),
-                // 🔍 Campo búsqueda
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () async {
-                      final resultado = await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const BusquedaDestinoPantalla(),
-                        ),
-                      );
-                      if (resultado != null && resultado is Map) {
-                        final lat = resultado['lat'];
-                        final lng = resultado['lng'];
-                        final direccion = resultado['direccion'];
-                        final controller = await _mapController.future;
-                        await controller.animateCamera(
-                          CameraUpdate.newLatLngZoom(LatLng(lat, lng), 16),
+                            child: IconButton(
+                              icon: const Icon(
+                                Icons.menu,
+                                color: Colors.redAccent,
+                              ),
+                              onPressed: () =>
+                                  _scaffoldKey.currentState?.openDrawer(),
+                            ),
+                          ),
                         );
-                        setState(() => _direccionSeleccionada = direccion);
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(25),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          // 🔴 color cambiado a rojo institucional
-                          const Icon(Icons.search, color: Colors.redAccent),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _direccionSeleccionada ??
-                                  '¿A dónde y por cuánto?',
-                              style: const TextStyle(
-                                color: Colors.black87,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          if (_direccionSeleccionada != null)
-                            GestureDetector(
-                              onTap: () =>
-                                  setState(() => _direccionSeleccionada = null),
-                              child: const Icon(
-                                Icons.close,
-                                color: Colors.grey,
-                                size: 20,
-                              ),
-                            ),
-                        ],
-                      ),
+                      },
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    // 🆕 Pickup/Destination Card
+                    Expanded(child: _buildPickupDestinationCard()),
+                  ],
                 ),
               ],
             ),
           ),
 
-          // 📍 FAB: Mi ubicación
+          // ============================================
+          // 🔘 MAP CONTROL BUTTONS (My Location, Compass)
+          // ============================================
           Positioned(
             right: 15,
-            bottom: 180,
-            child: FloatingActionButton(
-              heroTag: 'fab_mi_ubicacion', // único por pantalla
-              backgroundColor: Colors.white,
-              elevation: 5,
-              onPressed: _centrarEnMiUbicacion,
-              child: const Icon(Icons.my_location, color: Colors.redAccent),
-            ),
-          ),
-          // 🧭 FAB: Brújula
-          Positioned(
-            right: 15,
-            bottom: 120,
-            child: FloatingActionButton(
-              heroTag: 'fab_brujula',
-              backgroundColor: Colors.white,
-              elevation: 5,
-              onPressed: _orientarAlNorte,
-              child: const Icon(Icons.explore, color: Colors.redAccent),
-            ),
-          ),
-          // 🚕 Botón “Solicitar viaje”
-          Positioned(
-            bottom: 90,
-            left: 100,
-            right: 100,
-            child: Consumer(builder: (context, ref, _) {
-              final esperando = ref.watch(estadoViajeProvider).esperando;
-              return ElevatedButton.icon(
-                onPressed: esperando
-                    ? null
-                    : () async {
-                        final posicionActual = await Geolocator.getCurrentPosition();
-                        context.push(
-                          '/resumen_viaje',
-                          extra: {
-                            'origenLat': posicionActual.latitude,
-                            'origenLng': posicionActual.longitude,
-                            'destinoLat': _posicionInicial.latitude,
-                            'destinoLng': _posicionInicial.longitude,
-                          },
-                        );
-                      },
-                icon: const Icon(Icons.local_taxi, color: Colors.white, size: 18),
-                label: Text(
-                  esperando ? 'Esperando conductor…' : 'Solicitar viaje',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
+            bottom: 240,
+            child: Column(
+              children: [
+                FloatingActionButton(
+                  heroTag: 'fab_mi_ubicacion',
+                  backgroundColor: Colors.white,
+                  elevation: 5,
+                  onPressed: _centrarEnMiUbicacion,
+                  mini: true,
+                  child: const Icon(Icons.my_location, color: Colors.redAccent),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: esperando ? Colors.grey : Colors.redAccent,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
-                  ),
-                  elevation: 4,
+                const SizedBox(height: 10),
+                FloatingActionButton(
+                  heroTag: 'fab_brujula',
+                  backgroundColor: Colors.white,
+                  elevation: 5,
+                  onPressed: _orientarAlNorte,
+                  mini: true,
+                  child: const Icon(Icons.explore, color: Colors.redAccent),
                 ),
-              );
-            }),
+              ],
+            ),
           ),
 
-          // 💬 Panel sugerencias
-          DraggableScrollableSheet(
-            initialChildSize: 0.1,
-            minChildSize: 0.1,
-            maxChildSize: 0.4,
-            builder: (context, scrollController) {
-              return _panelSugerencias(scrollController);
-            },
+          // ============================================
+          // 📊 BOTTOM SHEET: Price estimate + Request button
+          // ============================================
+          Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomSheet()),
+        ],
+      ),
+    );
+  }
+
+  // ============================================
+  // 🆕 PICKUP & DESTINATION CARD
+  // ============================================
+  Widget _buildPickupDestinationCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Pickup section
+          Row(
+            children: [
+              const Icon(Icons.circle, color: Colors.green, size: 12),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '¿Dónde te recogemos?',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    GestureDetector(
+                      onTap: () {
+                        _centrarEnMiUbicacion();
+                      },
+                      child: Text(
+                        _pickupLabel,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Divider(color: Colors.grey.shade300, height: 1),
+          const SizedBox(height: 12),
+          // Destination section
+          Row(
+            children: [
+              const Icon(Icons.location_on, color: Colors.redAccent, size: 12),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '¿A dónde vas?',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    GestureDetector(
+                      onTap: () async {
+                        final resultado = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                const BusquedaDestinoPantalla(),
+                          ),
+                        );
+                        if (resultado != null && resultado is Map) {
+                          final lat = resultado['lat'];
+                          final lng = resultado['lng'];
+                          final direccion = resultado['direccion'];
+                          final controller = await _mapController.future;
+                          await controller.animateCamera(
+                            CameraUpdate.newLatLngZoom(LatLng(lat, lng), 16),
+                          );
+                          setState(() {
+                            _direccionSeleccionada = direccion;
+                            _destinationSelected = true;
+                            _destinationLabel = direccion;
+                          });
+                          // Calculate price and time when destination is selected
+                          _calcularPrecioYTiempo();
+                        }
+                      },
+                      child: Text(
+                        _destinationLabel,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: _destinationSelected
+                              ? Colors.black87
+                              : Colors.grey.shade600,
+                          fontWeight: _destinationSelected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
+  // ============================================
+  // 🆕 BOTTOM SHEET WITH PRICE ESTIMATE
+  // ============================================
+  Widget _buildBottomSheet() {
+    final bool canRequestRide = _pickupSelected && _destinationSelected;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.15),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(20),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!canRequestRide) ...[
+              // Show message when pickup or destination not selected
+              Row(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: Colors.grey.shade600,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Completa origen y destino para ver el precio estimado',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey.shade700,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              // Show price and time estimate
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Precio estimado',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'C\$ $_costoEstimado – C\$ $_costoEstimadoMax',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          color: Colors.black87,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text(
+                        'Tiempo estimado',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.access_time,
+                            size: 16,
+                            color: Colors.redAccent,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$_tiempoEstimadoMin min',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              color: Colors.black87,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Safety row
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.green.shade200, width: 1),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.shield_outlined,
+                      color: Colors.green,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Conductores verificados · Podés compartir tu viaje',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.green.shade900,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            // Request button
+            Consumer(
+              builder: (context, ref, _) {
+                final esperando = ref.watch(estadoViajeProvider).esperando;
+
+                return SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: (canRequestRide && !esperando)
+                        ? () async {
+                            // Log request
+                            debugPrint(
+                              '🚕 Viaje solicitado: $_pickupLabel -> $_destinationLabel',
+                            );
+
+                            final posicionActual =
+                                await Geolocator.getCurrentPosition();
+                            if (!mounted) return;
+                            context.push(
+                              '/resumen_viaje',
+                              extra: {
+                                'origenLat': posicionActual.latitude,
+                                'origenLng': posicionActual.longitude,
+                                'destinoLat': _posicionInicial.latitude,
+                                'destinoLng': _posicionInicial.longitude,
+                              },
+                            );
+                          }
+                        : null,
+                    icon: const Icon(
+                      Icons.local_taxi,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    label: Text(
+                      esperando ? 'Esperando conductor…' : 'Pedir caponera',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: (canRequestRide && !esperando)
+                          ? Colors.redAccent
+                          : Colors.grey.shade400,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      elevation: canRequestRide ? 4 : 0,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================
+  // 🏷️ ADDRESS CARD (floating above pin)
+  // ============================================
   Widget _buildDireccionCard(String texto) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
@@ -422,68 +1151,5 @@ class _InicioPantallaState extends State<InicioPantalla>
         color: Colors.black87,
       ),
     ),
-  );
-
-  Widget _panelSugerencias(ScrollController controller) => Container(
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-      boxShadow: [
-        BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, -2)),
-      ],
-    ),
-    child: ListView(
-      controller: controller,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-      children: [
-        Center(
-          child: Container(
-            width: 50,
-            height: 5,
-            decoration: BoxDecoration(
-              color: Colors.grey[400],
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: const [
-            Icon(Icons.explore, color: Colors.redAccent, size: 20),
-            SizedBox(width: 8),
-            Text(
-              'Lugares sugeridos cerca de ti',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Divider(color: Colors.grey[300]),
-        _itemSugerencia('Mercado Roberto Huembes'),
-        _itemSugerencia('UCA'),
-        _itemSugerencia('Universidad Nacional de Ingeniería (UNI)'),
-        _itemSugerencia('Multicentro Las Américas'),
-      ],
-    ),
-  );
-
-  /// Crea un ListTile con un icono de lugar y el texto pasado
-  /// por par metro. Al presionar el item, se llama a _irA con
-  /// el texto como par metro.
-  ///
-  /// [texto]: El texto que se mostrar en el ListTile.
-  Widget _itemSugerencia(String texto) => ListTile(
-    leading: const Icon(Icons.place, color: Colors.redAccent),
-    title: Text(
-      texto,
-      style: const TextStyle(color: Colors.black87, fontSize: 15),
-    ),
-    onTap: () => _irA(texto),
   );
 }
