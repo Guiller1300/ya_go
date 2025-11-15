@@ -82,6 +82,7 @@ class _VerificacionOtpPantallaState
         token: respuesta.token,
         email: respuesta.usuario.email,
         rol: (roles.isNotEmpty) ? roles.first : 'Cliente',
+        userId: respuesta.usuario.id,
         nombre: respuesta.usuario.nombre ?? nombre,
         apellido: respuesta.usuario.apellido ?? apellido,
         telefono: respuesta.usuario.telefono ?? widget.telefono,

@@ -9,6 +9,7 @@ class SesionServicio {
 
   // Claves
   static const _tokenKey = 'token';
+  static const _userIdKey = 'usuarioId';
   static const _emailKey = 'usuarioEmail';
   static const _rolKey = 'usuarioRol';
   static const _nombreKey = 'usuarioNombre';
@@ -20,6 +21,7 @@ class SesionServicio {
     required String token,
     required String email,
     required String rol,
+    String? userId,
     String? nombre,
     String? apellido,
     String? telefono,
@@ -27,13 +29,14 @@ class SesionServicio {
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _emailKey, value: email);
     await _storage.write(key: _rolKey, value: rol);
+    if (userId != null) await _storage.write(key: _userIdKey, value: userId);
     if (nombre != null) await _storage.write(key: _nombreKey, value: nombre);
     if (apellido != null)
       await _storage.write(key: _apellidoKey, value: apellido);
     if (telefono != null)
       await _storage.write(key: _telefonoKey, value: telefono);
 
-    debugPrint('🔐 Sesión guardada para $email con rol $rol');
+    debugPrint('🔐 Sesión guardada para $email con rol $rol (userId: $userId)');
   }
 
   // 🔍 Obtener usuario completo
@@ -59,6 +62,13 @@ class SesionServicio {
     final token = await _storage.read(key: _tokenKey);
     debugPrint('🪪 Token recuperado: $token');
     return token;
+  }
+
+  // 🆔 Obtener userId
+  static Future<String?> obtenerUserId() async {
+    final userId = await _storage.read(key: _userIdKey);
+    debugPrint('🆔 UserId recuperado: $userId');
+    return userId;
   }
 
   // ✅ Verificar sesión

@@ -10,6 +10,8 @@ import '../../../configuracion/app_config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../proveedores/estado_viaje_proveedor.dart';
 import '../../../servicios/api_viajes.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:go_router/go_router.dart';
 
 class ViajeEnProgresoPantalla extends ConsumerStatefulWidget {
   final int idViaje;
@@ -30,10 +32,12 @@ class ViajeEnProgresoPantalla extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<ViajeEnProgresoPantalla> createState() => _ViajeEnProgresoPantallaState();
+  ConsumerState<ViajeEnProgresoPantalla> createState() =>
+      _ViajeEnProgresoPantallaState();
 }
 
-class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantalla> {
+class _ViajeEnProgresoPantallaState
+    extends ConsumerState<ViajeEnProgresoPantalla> {
   final Completer<GoogleMapController> _mapController = Completer();
   Set<Marker> _marcadores = {};
   final Set<Polyline> _rutas = {};
@@ -87,13 +91,19 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
           _ubicacionTimer?.cancel();
 
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('El viaje ha expirado. No se encontro conductor disponible.'),
-                backgroundColor: Colors.orange,
-                duration: Duration(seconds: 4),
-              ),
-            );
+            try {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'El viaje ha expirado. No se encontro conductor disponible.',
+                  ),
+                  backgroundColor: Colors.orange,
+                  duration: Duration(seconds: 4),
+                ),
+              );
+            } catch (e) {
+              debugPrint('Error showing expired SnackBar: $e');
+            }
 
             await Future.delayed(const Duration(milliseconds: 1500));
             if (mounted) {
@@ -102,8 +112,8 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
             }
           }
         } else if (estado == 'Aceptado' && !_conductorAsignado) {
-          timer.cancel();
-          _pollingTimer = null;
+          // NO cancelar el timer aquí - necesitamos seguir haciendo polling
+          // para detectar "EnCurso" y "Finalizado"
 
           final conductor = resultado['conductor'];
           setState(() {
@@ -117,13 +127,90 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
           await _actualizarUbicacionConductorDesdeServidor();
 
           if (mounted) {
+            try {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('$_conductorNombre acepto tu viaje'),
+                  backgroundColor: Colors.green,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+            } catch (e) {
+              debugPrint('Error showing accepted SnackBar: $e');
+            }
+          }
+        } else if (estado == 'EnCurso' && _estado != 'Viaje en curso') {
+          // Conductor inició el viaje (llegó al origen y comenzó el trayecto)
+          setState(() {
+            _estado = 'Viaje en curso';
+          });
+
+          if (mounted) {
+            try {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('¡El conductor comenzó el viaje! 🚀'),
+                  backgroundColor: Colors.blue,
+                  duration: Duration(seconds: 3),
+                ),
+              );
+            } catch (e) {
+              debugPrint('Error showing in progress SnackBar: $e');
+            }
+          }
+        } else if (estado == 'Finalizado') {
+          timer.cancel();
+          _pollingTimer = null;
+          _ubicacionTimer?.cancel();
+
+          if (mounted) {
+            ref.read(estadoViajeProvider.notifier).finalizar();
+
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('$_conductorNombre acepto tu viaje'),
+              const SnackBar(
+                content: Text('¡Viaje finalizado! Gracias por usar YA!GO'),
                 backgroundColor: Colors.green,
-                duration: const Duration(seconds: 3),
+                duration: Duration(seconds: 2),
               ),
             );
+
+            await Future.delayed(const Duration(milliseconds: 1000));
+
+            if (mounted) {
+              GoRouter.of(context).go(
+                '/calificacion',
+                extra: {
+                  'idViaje': widget.idViaje,
+                  'nombreConductor': _conductorNombre ?? 'Conductor',
+                },
+              );
+            }
+          }
+        } else if (estado == 'Cancelado') {
+          timer.cancel();
+          _pollingTimer = null;
+          _ubicacionTimer?.cancel();
+
+          if (mounted) {
+            ref.read(estadoViajeProvider.notifier).finalizar();
+
+            try {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('El viaje fue cancelado.'),
+                  backgroundColor: Colors.orange,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            } catch (e) {
+              debugPrint('Error showing cancelled SnackBar: $e');
+            }
+
+            await Future.delayed(const Duration(milliseconds: 800));
+
+            if (mounted) {
+              Navigator.pop(context);
+            }
           }
         }
       }
@@ -136,16 +223,24 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
 
     setState(() {
       _marcadores
-        ..add(Marker(
-          markerId: const MarkerId('origen'),
-          position: origen,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-        ))
-        ..add(Marker(
-          markerId: const MarkerId('destino'),
-          position: destino,
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
-        ));
+        ..add(
+          Marker(
+            markerId: const MarkerId('origen'),
+            position: origen,
+            icon: BitmapDescriptor.defaultMarkerWithHue(
+              BitmapDescriptor.hueGreen,
+            ),
+          ),
+        )
+        ..add(
+          Marker(
+            markerId: const MarkerId('destino'),
+            position: destino,
+            icon: BitmapDescriptor.defaultMarkerWithHue(
+              BitmapDescriptor.hueRed,
+            ),
+          ),
+        );
     });
 
     final url = Uri.parse(
@@ -183,7 +278,9 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
           southwest: LatLng(minLat, minLng),
           northeast: LatLng(maxLat, maxLng),
         );
-        await controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, 80));
+        await controller.animateCamera(
+          CameraUpdate.newLatLngBounds(bounds, 80),
+        );
       }
     }
   }
@@ -227,9 +324,7 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
 
     if (!_centradoConductor && _mapController.isCompleted) {
       final controller = await _mapController.future;
-      await controller.animateCamera(
-        CameraUpdate.newLatLng(nueva),
-      );
+      await controller.animateCamera(CameraUpdate.newLatLng(nueva));
       _centradoConductor = true;
     }
   }
@@ -243,13 +338,65 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
       Marker(
         markerId: const MarkerId('conductor_live'),
         position: _ubicacionConductor!,
-        icon: _iconoMototaxi ??
+        icon:
+            _iconoMototaxi ??
             BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
         infoWindow: const InfoWindow(title: 'Tu conductor'),
         anchor: const Offset(0.5, 1),
       ),
     );
     _marcadores = updated;
+  }
+
+  Future<void> _llamarConductor() async {
+    if (_conductorTelefono == null || _conductorTelefono!.isEmpty) {
+      if (mounted) {
+        try {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No se encontró número de teléfono del conductor'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        } catch (e) {
+          debugPrint('Error showing no phone SnackBar: $e');
+        }
+      }
+      return;
+    }
+
+    final uri = Uri.parse('tel:$_conductorTelefono');
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri);
+      } else {
+        if (mounted) {
+          try {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('No se puede llamar a: $_conductorTelefono'),
+                backgroundColor: Colors.red,
+              ),
+            );
+          } catch (e) {
+            debugPrint('Error showing cannot call SnackBar: $e');
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        try {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error al intentar llamar: $e'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        } catch (e) {
+          debugPrint('Error showing call error SnackBar: $e');
+        }
+      }
+    }
   }
 
   @override
@@ -307,7 +454,11 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                 ),
               ],
             ),
-            child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.redAccent, size: 18),
+            child: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.redAccent,
+              size: 18,
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -333,7 +484,11 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                     color: Color(0xFFFFF1F2),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.local_taxi, color: Colors.redAccent, size: 18),
+                  child: const Icon(
+                    Icons.local_taxi,
+                    color: Colors.redAccent,
+                    size: 18,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -342,7 +497,11 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                     children: [
                       const Text(
                         'Viaje en progreso',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
                       ),
                       Text(
                         _estado,
@@ -355,7 +514,10 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFE6E6),
                     borderRadius: BorderRadius.circular(20),
@@ -484,10 +646,7 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                       children: [
                         const Text(
                           'Tu conductor',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.black54,
-                          ),
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                         Text(
                           _conductorNombre ?? 'Conductor',
@@ -500,11 +659,7 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
                     ),
                   ),
                   IconButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Llamar a: $_conductorTelefono')),
-                      );
-                    },
+                    onPressed: () => _llamarConductor(),
                     icon: const Icon(Icons.phone, color: Colors.green),
                   ),
                 ],
@@ -515,33 +670,25 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
           Row(
             children: [
               Expanded(
-                child: Consumer(
-                  builder: (context, ref, _) {
-                    return ElevatedButton(
-                      onPressed: puedeCancelar
-                          ? () {
-                              ref.read(estadoViajeProvider.notifier).finalizar();
-                              Navigator.pop(context);
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            puedeCancelar ? Colors.grey.shade200 : Colors.grey.shade100,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                      ),
-                      child: Text(
-                        puedeCancelar ? 'Cancelar' : 'Esperando llegada',
-                        style: TextStyle(
-                          color: puedeCancelar ? Colors.black87 : Colors.black45,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    );
-                  },
+                child: ElevatedButton(
+                  onPressed: puedeCancelar ? _cancelarViajeCliente : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: puedeCancelar
+                        ? Colors.grey.shade200
+                        : Colors.grey.shade100,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  child: Text(
+                    puedeCancelar ? 'Cancelar' : 'Esperando llegada',
+                    style: TextStyle(
+                      color: puedeCancelar ? Colors.black87 : Colors.black45,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -572,15 +719,71 @@ class _ViajeEnProgresoPantallaState extends ConsumerState<ViajeEnProgresoPantall
       ),
     );
   }
-}
+
+  Future<void> _cancelarViajeCliente() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancelar viaje'),
+        content: const Text('¿Seguro que deseas cancelar tu solicitud?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('No'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: Colors.redAccent),
+      ),
+    );
+
+    final resultado = await ApiViajes.cancelarViaje(widget.idViaje);
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+
+    if (resultado['exito'] == true) {
+      ref.read(estadoViajeProvider.notifier).finalizar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            resultado['mensaje'] ?? 'Viaje cancelado correctamente',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.pop(context);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(resultado['mensaje'] ?? 'No se pudo cancelar el viaje'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
   Future<BitmapDescriptor> _crearIconoMototaxi() async {
     final byteData = await rootBundle.load('assets/icons/mototaxi.png');
     final codec = await ui.instantiateImageCodec(
       byteData.buffer.asUint8List(),
-      targetWidth: 96,
+      targetWidth: 64,
     );
     final frame = await codec.getNextFrame();
-    final data =
-        await frame.image.toByteData(format: ui.ImageByteFormat.png);
-    return BitmapDescriptor.fromBytes(data!.buffer.asUint8List());
+    final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.bytes(data!.buffer.asUint8List());
   }
+}

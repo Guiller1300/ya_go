@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import '../../../servicios/api_conductor.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../proveedores/usuario_proveedor.dart';
+import '../../../configuracion/app_config.dart';
 
 class InicioConductorPantalla extends ConsumerStatefulWidget {
   const InicioConductorPantalla({super.key});
@@ -102,7 +105,9 @@ class _InicioConductorPantallaState
         Marker(
           markerId: MarkerId('origen_${viaje.idViaje}'),
           position: LatLng(viaje.origenLat, viaje.origenLng),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+          icon: BitmapDescriptor.defaultMarkerWithHue(
+            BitmapDescriptor.hueGreen,
+          ),
           infoWindow: const InfoWindow(title: 'Punto de recogida'),
         ),
       );
@@ -129,9 +134,9 @@ class _InicioConductorPantallaState
     } catch (e) {
       if (mounted) {
         setState(() => _cargando = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar viajes: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error al cargar viajes: $e')));
       }
     }
   }
@@ -201,9 +206,8 @@ class _InicioConductorPantallaState
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(
-        child: CircularProgressIndicator(color: Colors.white),
-      ),
+      builder: (_) =>
+          const Center(child: CircularProgressIndicator(color: Colors.white)),
     );
 
     final resultado = await ApiConductor.aceptarViaje(viaje.idViaje!);
@@ -248,18 +252,12 @@ class _InicioConductorPantallaState
             // ============================================
             // 🗺️ MAP SECTION
             // ============================================
-            Expanded(
-              flex: 2,
-              child: _buildMapSection(),
-            ),
+            Expanded(flex: 2, child: _buildMapSection()),
 
             // ============================================
             // 📋 AVAILABLE TRIPS SECTION
             // ============================================
-            Expanded(
-              flex: 3,
-              child: _buildTripsSection(),
-            ),
+            Expanded(flex: 3, child: _buildTripsSection()),
           ],
         ),
       ),
@@ -302,7 +300,9 @@ class _InicioConductorPantallaState
                       height: 12,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _estaOnline ? Colors.white : Colors.grey.shade300,
+                        color: _estaOnline
+                            ? Colors.white
+                            : Colors.grey.shade300,
                         boxShadow: _estaOnline
                             ? [
                                 BoxShadow(
@@ -410,10 +410,7 @@ class _InicioConductorPantallaState
           ),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 10,
-              color: color.withOpacity(0.9),
-            ),
+            style: TextStyle(fontSize: 10, color: color.withOpacity(0.9)),
           ),
         ],
       ),
@@ -514,14 +511,33 @@ class _InicioConductorPantallaState
     );
   }
 
+  Future<String> _getAddress(double lat, double lng) async {
+    try {
+      final url =
+          'https://maps.googleapis.com/maps/api/geocode/json?latlng=$lat,$lng&key=${AppConfig.googleMapsApiKey}';
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['results'] != null && data['results'].isNotEmpty) {
+          return data['results'][0]['formatted_address'] ?? '$lat, $lng';
+        }
+      }
+    } catch (e) {
+      debugPrint('Error getting address: $e');
+    }
+    return '$lat, $lng';
+  }
+
   Widget _buildTripCard(Viaje viaje) {
     // Calculate distance from driver to pickup
-    final distanciaAlOrigen = Geolocator.distanceBetween(
-      _posicionConductor.latitude,
-      _posicionConductor.longitude,
-      viaje.origenLat,
-      viaje.origenLng,
-    ) / 1000; // Convert to km
+    final distanciaAlOrigen =
+        Geolocator.distanceBetween(
+          _posicionConductor.latitude,
+          _posicionConductor.longitude,
+          viaje.origenLat,
+          viaje.origenLng,
+        ) /
+        1000; // Convert to km
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -537,7 +553,10 @@ class _InicioConductorPantallaState
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [Colors.green.shade400, Colors.green.shade600],
@@ -562,7 +581,10 @@ class _InicioConductorPantallaState
                 ),
                 // Earnings badge
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.green.shade50,
                     borderRadius: BorderRadius.circular(20),
@@ -624,13 +646,20 @@ class _InicioConductorPantallaState
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      Text(
-                        '${viaje.origenLat.toStringAsFixed(4)}, ${viaje.origenLng.toStringAsFixed(4)}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.black87,
-                        ),
+                      FutureBuilder<String>(
+                        future: _getAddress(viaje.origenLat, viaje.origenLng),
+                        builder: (context, snapshot) {
+                          final address =
+                              snapshot.data ?? 'Cargando dirección...';
+                          return Text(
+                            address,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -649,11 +678,7 @@ class _InicioConductorPantallaState
                     color: Colors.red.shade50,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
-                    Icons.flag,
-                    color: Colors.red,
-                    size: 20,
-                  ),
+                  child: const Icon(Icons.flag, color: Colors.red, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -668,13 +693,20 @@ class _InicioConductorPantallaState
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      Text(
-                        '${viaje.destinoLat.toStringAsFixed(4)}, ${viaje.destinoLng.toStringAsFixed(4)}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.black87,
-                        ),
+                      FutureBuilder<String>(
+                        future: _getAddress(viaje.destinoLat, viaje.destinoLng),
+                        builder: (context, snapshot) {
+                          final address =
+                              snapshot.data ?? 'Cargando dirección...';
+                          return Text(
+                            address,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -780,10 +812,7 @@ class _InicioConductorPantallaState
           Text(
             'Activa el interruptor de arriba\npara comenzar a recibir viajes',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade600,
-            ),
+            style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
           ),
         ],
       ),
@@ -820,10 +849,7 @@ class _InicioConductorPantallaState
           Text(
             'Los viajes disponibles aparecerán aquí',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade600,
-            ),
+            style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 24),
           const CircularProgressIndicator(color: Colors.green),

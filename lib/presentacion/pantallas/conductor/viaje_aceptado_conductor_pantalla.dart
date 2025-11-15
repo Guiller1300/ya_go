@@ -216,18 +216,18 @@ class _ViajeAceptadoConductorPantallaState
       distanceFilter: 8,
     );
     _ubicacionSubscription =
-        Geolocator.getPositionStream(locationSettings: settings).listen(
-      (posicion) {
-        final latLng = LatLng(posicion.latitude, posicion.longitude);
-        _posicionConductor = latLng;
-        if (mounted) {
-          setState(() => _actualizarMarkerConductor(latLng));
-        } else {
-          _actualizarMarkerConductor(latLng);
-        }
-        unawaited(_reportarUbicacionAlServidor(latLng));
-      },
-    );
+        Geolocator.getPositionStream(locationSettings: settings).listen((
+          posicion,
+        ) {
+          final latLng = LatLng(posicion.latitude, posicion.longitude);
+          _posicionConductor = latLng;
+          if (mounted) {
+            setState(() => _actualizarMarkerConductor(latLng));
+          } else {
+            _actualizarMarkerConductor(latLng);
+          }
+          unawaited(_reportarUbicacionAlServidor(latLng));
+        });
   }
 
   Future<void> _reportarUbicacionAlServidor(LatLng posicion) async {
@@ -248,17 +248,25 @@ class _ViajeAceptadoConductorPantallaState
       Marker(
         markerId: const MarkerId('conductor'),
         position: posicion,
-        icon: BitmapDescriptor.defaultMarkerWithHue(
-          BitmapDescriptor.hueAzure,
-        ),
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure),
         infoWindow: const InfoWindow(title: 'Tu ubicaci��n'),
       ),
     );
   }
 
   Future<void> _llamarCliente() async {
-    // TODO: Get client phone from viaje model when available
-    final phoneNumber = '50587654321'; // Placeholder
+    final phoneNumber = widget.viaje.telefonoCliente;
+    if (phoneNumber == null || phoneNumber.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se encontró número de teléfono del cliente'),
+          ),
+        );
+      }
+      return;
+    }
+
     final url = Uri.parse('tel:$phoneNumber');
 
     if (await canLaunchUrl(url)) {
@@ -266,7 +274,7 @@ class _ViajeAceptadoConductorPantallaState
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se puede realizar la llamada')),
+          SnackBar(content: Text('No se puede llamar a: $phoneNumber')),
         );
       }
     }
@@ -279,9 +287,7 @@ class _ViajeAceptadoConductorPantallaState
     final List<Uri> opciones = [
       Uri.parse('google.navigation:q=$lat,$lng&mode=d'),
       Uri.parse('comgooglemaps://?daddr=$lat,$lng&directionsmode=driving'),
-      Uri.parse(
-        'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng',
-      ),
+      Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng'),
     ];
 
     for (final uri in opciones) {
@@ -346,11 +352,29 @@ class _ViajeAceptadoConductorPantallaState
       return;
     }
 
-    // TODO: Implement start trip API call when available
-    await Future.delayed(const Duration(seconds: 1));
+    // Llamar al API para cambiar estado a "EnCurso"
+    final resultado = await ApiConductor.iniciarViaje(widget.viaje.idViaje!);
 
-    if (mounted) {
+    if (!mounted) return;
+
+    if (resultado['exito'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('¡Viaje iniciado! Dirígete al destino'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2),
+        ),
+      );
+
+      // Navegar a pantalla de viaje en progreso
       context.push('/conductor/viaje_en_progreso', extra: widget.viaje);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(resultado['mensaje'] ?? 'Error al iniciar viaje'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
 
     setState(() => _iniciandoViaje = false);

@@ -29,6 +29,7 @@ class UsuarioNotifier extends StateNotifier<Usuario?> {
       token: token ?? '',
       email: usuario.email,
       rol: usuario.roles.isNotEmpty ? usuario.roles.first : 'Cliente',
+      userId: usuario.id,
       nombre: usuario.nombre,
       apellido: usuario.apellido,
       telefono: usuario.telefono,

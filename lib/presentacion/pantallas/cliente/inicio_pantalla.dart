@@ -246,8 +246,11 @@ class _InicioPantallaState extends State<InicioPantalla>
     _caponerasMoviendose.clear();
     _caponerasRutasEnProgreso.clear();
 
-    // Generate 10 random caponeras
-    for (int i = 0; i < 10; i++) {
+    // Generate random number of caponeras between 10 and 20
+    final numCaponeras = 10 + random.nextInt(11); // 10 to 20 inclusive
+    debugPrint('🚗 Generando $numCaponeras caponeras...');
+
+    for (int i = 0; i < numCaponeras; i++) {
       // Random distance: 500m - 1500m from center (longer distances = main roads)
       final distanceMeters = 500 + random.nextDouble() * 1000;
       final angle = random.nextDouble() * 2 * pi;
@@ -284,15 +287,37 @@ class _InicioPantallaState extends State<InicioPantalla>
         _caponerasRutas.add(ruta);
         _caponerasIndiceRuta.add(0);
         _caponerasProgress.add(0.0);
-        _caponerasMoviendose.add(random.nextBool());
+
+        // 60% chance of being in motion, 40% chance of being static
+        final estaEnMovimiento = random.nextDouble() < 0.6;
+        _caponerasMoviendose.add(estaEnMovimiento);
       }
     }
 
-    if (_caponerasMoviendose.isNotEmpty &&
-        !_caponerasMoviendose.contains(true)) {
-      final index = random.nextInt(_caponerasMoviendose.length);
-      _caponerasMoviendose[index] = true;
+    // Ensure at least 30% of caponeras are moving
+    final caponerasMoviendoseCount = _caponerasMoviendose.where((m) => m).length;
+    final minMoviendose = (numCaponeras * 0.3).ceil();
+
+    if (caponerasMoviendoseCount < minMoviendose) {
+      // Activate more caponeras to reach minimum threshold
+      final cuantasActivar = minMoviendose - caponerasMoviendoseCount;
+      final estaticasIndices = <int>[];
+
+      for (int i = 0; i < _caponerasMoviendose.length; i++) {
+        if (!_caponerasMoviendose[i]) {
+          estaticasIndices.add(i);
+        }
+      }
+
+      estaticasIndices.shuffle(random);
+      for (int i = 0; i < cuantasActivar && i < estaticasIndices.length; i++) {
+        _caponerasMoviendose[estaticasIndices[i]] = true;
+      }
     }
+
+    final moviendo = _caponerasMoviendose.where((m) => m).length;
+    final estaticas = _caponerasMoviendose.length - moviendo;
+    debugPrint('🚗 Caponeras: $moviendo en movimiento, $estaticas estáticas');
 
     if (mounted) {
       setState(() {});
@@ -551,9 +576,8 @@ class _InicioPantallaState extends State<InicioPantalla>
         if (indice < _caponerasPositions.length) {
           _caponerasPositions[indice] = ruta.first;
         }
-        if (indice < _caponerasMoviendose.length) {
-          _caponerasMoviendose[indice] = random.nextBool();
-        }
+        // Keep the same moving status - don't randomly change it
+        // This way caponeras maintain their behavior (moving or static)
       }
     } finally {
       _caponerasRutasEnProgreso.remove(indice);
@@ -703,36 +727,6 @@ class _InicioPantallaState extends State<InicioPantalla>
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-            ),
-
-          // 📍 User location indicator (blue dot) - shows when map is moved
-          if (_ubicacionUsuario != null && _mapMovedByUser)
-            Positioned(
-              bottom: 280,
-              right: 20,
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.2),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: Colors.blue,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
                   ),
                 ),
               ),

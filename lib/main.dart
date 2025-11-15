@@ -25,6 +25,7 @@ import 'presentacion/pantallas/cliente/busqueda_destino_pantalla.dart';
 import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
 import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
 import 'presentacion/pantallas/cliente/viaje_en_progreso_pantalla.dart';
+import 'presentacion/pantallas/cliente/calificacion_pantalla.dart';
 
 // Conductor
 import 'presentacion/pantallas/conductor/inicio_conductor_pantalla.dart';
@@ -32,7 +33,6 @@ import 'presentacion/pantallas/conductor/viaje_aceptado_conductor_pantalla.dart'
 import 'presentacion/pantallas/conductor/viaje_en_progreso_conductor_pantalla.dart';
 
 import 'proveedores/estado_viaje_proveedor.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // ====================
 // UTILIDADES
@@ -93,6 +93,7 @@ final _router = GoRouter(
         return CompletarDatosPantalla(
           token: extra?['token'] ?? '',
           email: extra?['email'] ?? '',
+          userId: extra?['userId'],
           nombre: extra?['nombre'],
           apellido: extra?['apellido'],
           rol: extra?['rol'],
@@ -162,6 +163,16 @@ final _router = GoRouter(
           destinoLat: args?['destinoLat'] ?? 0.0,
           destinoLng: args?['destinoLng'] ?? 0.0,
           costo: args?['costo'] ?? 0.0,
+        );
+      },
+    ),
+    GoRoute(
+      path: '/calificacion',
+      builder: (context, state) {
+        final args = state.extra as Map?;
+        return CalificacionPantalla(
+          idViaje: args?['idViaje'] ?? 0,
+          nombreConductor: args?['nombreConductor'] ?? 'Conductor',
         );
       },
     ),

@@ -15,6 +15,7 @@ String determinarRutaInicio(List<String> roles) {
 class CompletarDatosPantalla extends StatefulWidget {
   final String token;
   final String email;
+  final String? userId;
   final String? nombre;
   final String? apellido;
   final String? rol;
@@ -23,6 +24,7 @@ class CompletarDatosPantalla extends StatefulWidget {
     super.key,
     required this.token,
     required this.email,
+    this.userId,
     this.nombre,
     this.apellido,
     this.rol,
@@ -61,6 +63,7 @@ class _CompletarDatosPantallaState extends State<CompletarDatosPantalla> {
         token: widget.token,
         email: widget.email,
         rol: rol,
+        userId: widget.userId,
         nombre: widget.nombre,
         apellido: widget.apellido,
         telefono: _telefonoCtrl.text.trim(),

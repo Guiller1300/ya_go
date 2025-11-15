@@ -205,6 +205,57 @@ class ApiViajes {
   }
 
   // ============================================
+  // ❌ 2️⃣ Cancelar viaje (pasajero)
+  // ============================================
+  static Future<Map<String, dynamic>> cancelarViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/cancelar/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final data = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje cancelado correctamente',
+        };
+      }
+
+      if (response.statusCode == 400) {
+        return {
+          'exito': false,
+          'mensaje': data['mensaje'] ?? 'El viaje no puede cancelarse',
+        };
+      }
+
+      if (response.statusCode == 404) {
+        return {'exito': false, 'mensaje': 'Viaje no encontrado'};
+      }
+
+      if (response.statusCode == 401) {
+        return {'exito': false, 'mensaje': 'Sesión expirada. Inicia sesión.'};
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al cancelar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+
+  // ============================================
   // 🌟 3️⃣ CALIFICAR VIAJE
   // ============================================
   static Future<Map<String, dynamic>> calificarViaje(
@@ -218,10 +269,11 @@ class ApiViajes {
 
       final body = {
         'IdViaje': calificacion.idViaje,
-        if (calificacion.idUsuario != null) 'IdUsuario': calificacion.idUsuario,
         'Puntuacion': calificacion.puntuacion,
-        'Comentario': calificacion.comentario,
+        'Comentario': calificacion.comentario ?? '',
       };
+
+      debugPrint('🌟 Enviando calificación: $body');
 
       final response = await http.post(
         Uri.parse('$_baseUrl/calificar'),
@@ -232,6 +284,17 @@ class ApiViajes {
         body: jsonEncode(body),
       );
 
+      debugPrint('📨 Response status: ${response.statusCode}');
+      debugPrint('📨 Response body: ${response.body}');
+
+      // Si el body está vacío, manejar el error
+      if (response.body.isEmpty) {
+        return {
+          'exito': false,
+          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)'
+        };
+      }
+
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200) {
@@ -241,8 +304,19 @@ class ApiViajes {
         };
       }
 
+      if (response.statusCode == 400) {
+        return {
+          'exito': false,
+          'mensaje': data['mensaje'] ?? 'Datos de calificación inválidos'
+        };
+      }
+
       if (response.statusCode == 404) {
         return {'exito': false, 'mensaje': 'Viaje no encontrado'};
+      }
+
+      if (response.statusCode == 401) {
+        return {'exito': false, 'mensaje': 'Sesión expirada. Inicia sesión.'};
       }
 
       return {
@@ -250,7 +324,8 @@ class ApiViajes {
         'mensaje': data['mensaje'] ?? 'Error al calificar viaje',
       };
     } catch (e) {
-      return {'exito': false, 'mensaje': 'Error: $e'};
+      debugPrint('❌ Error al calificar viaje: $e');
+      return {'exito': false, 'mensaje': 'Error de conexión: $e'};
     }
   }
 

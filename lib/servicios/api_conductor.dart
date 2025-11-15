@@ -78,6 +78,42 @@ class ApiConductor {
   }
 
   // ============================================
+  // 🚦 INICIAR VIAJE (Conductor llegó al origen)
+  // ============================================
+  static Future<Map<String, dynamic>> iniciarViaje(int idViaje) async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.post(
+        Uri.parse('$_baseUrl/iniciar/$idViaje'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return {
+          'exito': true,
+          'mensaje': data['mensaje'] ?? 'Viaje iniciado correctamente',
+        };
+      }
+
+      return {
+        'exito': false,
+        'mensaje': data['mensaje'] ?? 'Error al iniciar viaje',
+      };
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
+    }
+  }
+
+  // ============================================
   // 🏁 FINALIZAR VIAJE
   // ============================================
   static Future<Map<String, dynamic>> finalizarViaje(int idViaje) async {

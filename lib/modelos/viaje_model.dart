@@ -2,6 +2,7 @@ class Viaje {
   final int? idViaje;
   final String? idPasajero;
   final String? idConductor;
+  final String? telefonoCliente;
   final double origenLat;
   final double origenLng;
   final double destinoLat;
@@ -16,6 +17,7 @@ class Viaje {
     this.idViaje,
     this.idPasajero,
     this.idConductor,
+    this.telefonoCliente,
     required this.origenLat,
     required this.origenLng,
     required this.destinoLat,
@@ -41,6 +43,7 @@ class Viaje {
     idViaje: json['IdViaje'] ?? json['idViaje'],
     idPasajero: json['IdPasajero'] ?? json['idPasajero'],
     idConductor: json['IdConductor'] ?? json['idConductor'],
+    telefonoCliente: json['TelefonoCliente'] ?? json['telefonoCliente'],
     origenLat: (json['OrigenLat'] ?? json['origenLat'] ?? 0).toDouble(),
     origenLng: (json['OrigenLng'] ?? json['origenLng'] ?? 0).toDouble(),
     destinoLat: (json['DestinoLat'] ?? json['destinoLat'] ?? 0).toDouble(),
