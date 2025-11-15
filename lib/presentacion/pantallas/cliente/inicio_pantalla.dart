@@ -51,7 +51,6 @@ class _InicioPantallaState extends State<InicioPantalla>
 
   // 🚗 Simulated caponeras markers
   final Set<Marker> _caponerasMarkers = {};
-  final ValueNotifier<int> _caponerasMarkersVersion = ValueNotifier<int>(0);
   Timer? _caponerasAnimationTimer;
   final List<LatLng> _caponerasPositions = [];
   final List<List<LatLng>> _caponerasRutas = []; // Ruta que sigue cada caponera
@@ -62,6 +61,10 @@ class _InicioPantallaState extends State<InicioPantalla>
   final Set<int> _caponerasRutasEnProgreso =
       {}; // Evita rutas duplicadas en paralelo
   BitmapDescriptor? _caponeraIcon; // Custom icon for caponeras
+
+  // 🎯 Performance optimization: pause animation when user is interacting
+  bool _userInteractingWithMap = false;
+  int _updateCounter = 0; // Throttle updates
 
   @override
   void initState() {
@@ -93,7 +96,6 @@ class _InicioPantallaState extends State<InicioPantalla>
   void dispose() {
     _animacionMenu.dispose();
     _caponerasAnimationTimer?.cancel();
-    _caponerasMarkersVersion.dispose();
     super.dispose();
   }
 
@@ -410,6 +412,13 @@ class _InicioPantallaState extends State<InicioPantalla>
 
   // 🚗 Update caponera markers on map
   void _actualizarMarcadoresCaponeras() {
+    // Only update if user is not interacting with the map
+    if (_userInteractingWithMap) return;
+
+    // Throttle updates: only update every 3rd call (reduces frequency from 20fps to ~6fps)
+    _updateCounter++;
+    if (_updateCounter % 3 != 0) return;
+
     _caponerasMarkers.clear();
     for (int i = 0; i < _caponerasPositions.length; i++) {
       _caponerasMarkers.add(
@@ -423,21 +432,29 @@ class _InicioPantallaState extends State<InicioPantalla>
         ),
       );
     }
-    _caponerasMarkersVersion.value++;
+
+    // Use setState with minimal rebuild
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   // 🚗 Start animation timer for caponeras
   void _iniciarAnimacionCaponeras() {
     _caponerasAnimationTimer?.cancel();
 
-    // Update positions every 50ms for smooth, continuous movement
+    // Reduced frequency: Update positions every 150ms instead of 50ms (10fps instead of 20fps)
+    // This significantly reduces CPU usage while keeping smooth appearance
     _caponerasAnimationTimer = Timer.periodic(
-      const Duration(milliseconds: 50),
+      const Duration(milliseconds: 150),
       (timer) {
         if (!mounted) {
           timer.cancel();
           return;
         }
+
+        // Skip updates if user is interacting with the map
+        if (_userInteractingWithMap) return;
 
         // Move each caponera smoothly along their route
         for (int i = 0; i < _caponerasPositions.length; i++) {
@@ -477,8 +494,8 @@ class _InicioPantallaState extends State<InicioPantalla>
 
           _caponerasPositions[i] = LatLng(lat, lng);
 
-          // Increase progress - smaller increments for smoother movement
-          _caponerasProgress[i] += 0.02; // Slower, continuous movement
+          // Compensate for lower frequency by increasing step size
+          _caponerasProgress[i] += 0.06; // Adjusted for 150ms interval
 
           // If progress complete, move to next segment
           if (_caponerasProgress[i] >= 1.0) {
@@ -563,51 +580,57 @@ class _InicioPantallaState extends State<InicioPantalla>
           // ============================================
           _cargandoUbicacion
               ? const Center(child: CircularProgressIndicator())
-              : ValueListenableBuilder<int>(
-                  valueListenable: _caponerasMarkersVersion,
-                  builder: (context, _, __) => GoogleMap(
-                    mapType: MapType.normal,
-                    initialCameraPosition: CameraPosition(
-                      target: _posicionInicial,
-                      zoom: 15,
-                    ),
-                    markers: _caponerasMarkers,
-                    myLocationEnabled: true,
-                    myLocationButtonEnabled: false,
-                    zoomControlsEnabled: false,
-                    compassEnabled: false,
-                    onMapCreated: (controller) =>
-                        _mapController.complete(controller),
-                    onCameraMove: (pos) {
-                      setState(() {
-                        _posicionInicial = pos.target;
-                        // If we have user location and map center differs, user moved the map
-                        if (_ubicacionUsuario != null) {
-                          final distance = _calcularDistancia(
-                            _ubicacionUsuario!,
-                            pos.target,
-                          );
-                          if (distance > 50) {
-                            // More than 50 meters away
-                            _mapMovedByUser = true;
-                          }
-                        }
-                      });
-                    },
-                    onCameraIdle: () async {
-                      await _obtenerDireccionDesdeLatLng(_posicionInicial);
-                      // If user moved map, mark this as destination
-                      if (_mapMovedByUser && mounted) {
-                        setState(() {
-                          _destinationSelected = true;
-                          _destinationLabel =
-                              _direccionActual ?? 'Destino seleccionado';
-                        });
-                        // Calculate price and time when destination changes
-                        _calcularPrecioYTiempo();
-                      }
-                    },
+              : GoogleMap(
+                  mapType: MapType.normal,
+                  initialCameraPosition: CameraPosition(
+                    target: _posicionInicial,
+                    zoom: 15,
                   ),
+                  markers: _caponerasMarkers,
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: false,
+                  compassEnabled: false,
+                  onMapCreated: (controller) =>
+                      _mapController.complete(controller),
+                  onCameraMoveStarted: () {
+                    // Pause caponera animations while user moves the map
+                    _userInteractingWithMap = true;
+                  },
+                  onCameraMove: (pos) {
+                    // Update position without setState to avoid expensive rebuilds during drag
+                    _posicionInicial = pos.target;
+
+                    // If we have user location and map center differs, user moved the map
+                    if (_ubicacionUsuario != null) {
+                      final distance = _calcularDistancia(
+                        _ubicacionUsuario!,
+                        pos.target,
+                      );
+                      if (distance > 50) {
+                        // More than 50 meters away
+                        _mapMovedByUser = true;
+                      }
+                    }
+                  },
+                  onCameraIdle: () async {
+                    // Resume caponera animations
+                    setState(() {
+                      _userInteractingWithMap = false;
+                    });
+
+                    await _obtenerDireccionDesdeLatLng(_posicionInicial);
+                    // If user moved map, mark this as destination
+                    if (_mapMovedByUser && mounted) {
+                      setState(() {
+                        _destinationSelected = true;
+                        _destinationLabel =
+                            _direccionActual ?? 'Destino seleccionado';
+                      });
+                      // Calculate price and time when destination changes
+                      _calcularPrecioYTiempo();
+                    }
+                  },
                 ),
 
           // 📍 Center pin on map
