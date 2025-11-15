@@ -51,13 +51,14 @@ class _InicioPantallaState extends State<InicioPantalla>
 
   // 🚗 Simulated caponeras markers
   final Set<Marker> _caponerasMarkers = {};
+  final ValueNotifier<int> _caponerasMarkersVersion = ValueNotifier<int>(0);
   Timer? _caponerasAnimationTimer;
   final List<LatLng> _caponerasPositions = [];
   final List<List<LatLng>> _caponerasRutas = []; // Ruta que sigue cada caponera
   final List<int> _caponerasIndiceRuta = []; // Índice actual en la ruta
-  final List<double> _caponerasRotacion = []; // Rotación de cada caponera
   final List<double> _caponerasProgress =
       []; // Progress from 0 to 1 between current and next point
+  final List<bool> _caponerasMoviendose = []; // true => animada
   final Set<int> _caponerasRutasEnProgreso =
       {}; // Evita rutas duplicadas en paralelo
   BitmapDescriptor? _caponeraIcon; // Custom icon for caponeras
@@ -83,12 +84,16 @@ class _InicioPantallaState extends State<InicioPantalla>
       const ImageConfiguration(size: Size(48, 48)),
       'assets/icons/mototaxi.png',
     );
+    if (_caponerasPositions.isNotEmpty) {
+      _actualizarMarcadoresCaponeras();
+    }
   }
 
   @override
   void dispose() {
     _animacionMenu.dispose();
     _caponerasAnimationTimer?.cancel();
+    _caponerasMarkersVersion.dispose();
     super.dispose();
   }
 
@@ -235,8 +240,8 @@ class _InicioPantallaState extends State<InicioPantalla>
     _caponerasPositions.clear();
     _caponerasRutas.clear();
     _caponerasIndiceRuta.clear();
-    _caponerasRotacion.clear();
     _caponerasProgress.clear();
+    _caponerasMoviendose.clear();
     _caponerasRutasEnProgreso.clear();
 
     // Generate 10 random caponeras
@@ -276,15 +281,20 @@ class _InicioPantallaState extends State<InicioPantalla>
         _caponerasPositions.add(ruta.first);
         _caponerasRutas.add(ruta);
         _caponerasIndiceRuta.add(0);
-        _caponerasRotacion.add(0.0);
         _caponerasProgress.add(0.0);
+        _caponerasMoviendose.add(random.nextBool());
       }
     }
 
+    if (_caponerasMoviendose.isNotEmpty &&
+        !_caponerasMoviendose.contains(true)) {
+      final index = random.nextInt(_caponerasMoviendose.length);
+      _caponerasMoviendose[index] = true;
+    }
+
     if (mounted) {
-      setState(() {
-        _actualizarMarcadoresCaponeras();
-      });
+      setState(() {});
+      _actualizarMarcadoresCaponeras();
       _iniciarAnimacionCaponeras();
     }
   }
@@ -398,23 +408,9 @@ class _InicioPantallaState extends State<InicioPantalla>
     return puntos;
   }
 
-  // 🚗 Calculate bearing between two points
-  double _calcularAngulo(LatLng from, LatLng to) {
-    final lat1 = from.latitude * pi / 180;
-    final lat2 = to.latitude * pi / 180;
-    final dLng = (to.longitude - from.longitude) * pi / 180;
-
-    final y = sin(dLng) * cos(lat2);
-    final x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng);
-    final bearing = atan2(y, x);
-
-    return (bearing * 180 / pi + 360) % 360;
-  }
-
   // 🚗 Update caponera markers on map
   void _actualizarMarcadoresCaponeras() {
     _caponerasMarkers.clear();
-
     for (int i = 0; i < _caponerasPositions.length; i++) {
       _caponerasMarkers.add(
         Marker(
@@ -427,6 +423,7 @@ class _InicioPantallaState extends State<InicioPantalla>
         ),
       );
     }
+    _caponerasMarkersVersion.value++;
   }
 
   // 🚗 Start animation timer for caponeras
@@ -444,8 +441,12 @@ class _InicioPantallaState extends State<InicioPantalla>
 
         // Move each caponera smoothly along their route
         for (int i = 0; i < _caponerasPositions.length; i++) {
-          if (i >= _caponerasRutas.length || i >= _caponerasProgress.length)
+          if (i >= _caponerasRutas.length ||
+              i >= _caponerasProgress.length ||
+              i >= _caponerasMoviendose.length ||
+              !_caponerasMoviendose[i]) {
             continue;
+          }
 
           final ruta = _caponerasRutas[i];
           if (ruta.isEmpty) continue;
@@ -476,9 +477,6 @@ class _InicioPantallaState extends State<InicioPantalla>
 
           _caponerasPositions[i] = LatLng(lat, lng);
 
-          // Update rotation based on direction of current segment
-          _caponerasRotacion[i] = _calcularAngulo(currentPos, nextPos);
-
           // Increase progress - smaller increments for smoother movement
           _caponerasProgress[i] += 0.02; // Slower, continuous movement
 
@@ -489,9 +487,7 @@ class _InicioPantallaState extends State<InicioPantalla>
           }
         }
 
-        setState(() {
-          _actualizarMarcadoresCaponeras();
-        });
+        _actualizarMarcadoresCaponeras();
       },
     );
   }
@@ -535,11 +531,11 @@ class _InicioPantallaState extends State<InicioPantalla>
         _caponerasIndiceRuta[indice] = 0;
         _caponerasProgress[indice] = 0.0;
 
-        if (indice < _caponerasRotacion.length) {
-          _caponerasRotacion[indice] = 0.0;
-        }
         if (indice < _caponerasPositions.length) {
           _caponerasPositions[indice] = ruta.first;
+        }
+        if (indice < _caponerasMoviendose.length) {
+          _caponerasMoviendose[indice] = random.nextBool();
         }
       }
     } finally {
@@ -567,48 +563,51 @@ class _InicioPantallaState extends State<InicioPantalla>
           // ============================================
           _cargandoUbicacion
               ? const Center(child: CircularProgressIndicator())
-              : GoogleMap(
-                  mapType: MapType.normal,
-                  initialCameraPosition: CameraPosition(
-                    target: _posicionInicial,
-                    zoom: 15,
-                  ),
-                  markers: _caponerasMarkers, // 🚗 Add caponera markers
-                  myLocationEnabled: true,
-                  myLocationButtonEnabled: false,
-                  zoomControlsEnabled: false,
-                  compassEnabled: false,
-                  onMapCreated: (controller) =>
-                      _mapController.complete(controller),
-                  onCameraMove: (pos) {
-                    setState(() {
-                      _posicionInicial = pos.target;
-                      // If we have user location and map center differs, user moved the map
-                      if (_ubicacionUsuario != null) {
-                        final distance = _calcularDistancia(
-                          _ubicacionUsuario!,
-                          pos.target,
-                        );
-                        if (distance > 50) {
-                          // More than 50 meters away
-                          _mapMovedByUser = true;
-                        }
-                      }
-                    });
-                  },
-                  onCameraIdle: () async {
-                    await _obtenerDireccionDesdeLatLng(_posicionInicial);
-                    // If user moved map, mark this as destination
-                    if (_mapMovedByUser && mounted) {
+              : ValueListenableBuilder<int>(
+                  valueListenable: _caponerasMarkersVersion,
+                  builder: (context, _, __) => GoogleMap(
+                    mapType: MapType.normal,
+                    initialCameraPosition: CameraPosition(
+                      target: _posicionInicial,
+                      zoom: 15,
+                    ),
+                    markers: _caponerasMarkers,
+                    myLocationEnabled: true,
+                    myLocationButtonEnabled: false,
+                    zoomControlsEnabled: false,
+                    compassEnabled: false,
+                    onMapCreated: (controller) =>
+                        _mapController.complete(controller),
+                    onCameraMove: (pos) {
                       setState(() {
-                        _destinationSelected = true;
-                        _destinationLabel =
-                            _direccionActual ?? 'Destino seleccionado';
+                        _posicionInicial = pos.target;
+                        // If we have user location and map center differs, user moved the map
+                        if (_ubicacionUsuario != null) {
+                          final distance = _calcularDistancia(
+                            _ubicacionUsuario!,
+                            pos.target,
+                          );
+                          if (distance > 50) {
+                            // More than 50 meters away
+                            _mapMovedByUser = true;
+                          }
+                        }
                       });
-                      // Calculate price and time when destination changes
-                      _calcularPrecioYTiempo();
-                    }
-                  },
+                    },
+                    onCameraIdle: () async {
+                      await _obtenerDireccionDesdeLatLng(_posicionInicial);
+                      // If user moved map, mark this as destination
+                      if (_mapMovedByUser && mounted) {
+                        setState(() {
+                          _destinationSelected = true;
+                          _destinationLabel =
+                              _direccionActual ?? 'Destino seleccionado';
+                        });
+                        // Calculate price and time when destination changes
+                        _calcularPrecioYTiempo();
+                      }
+                    },
+                  ),
                 ),
 
           // 📍 Center pin on map
