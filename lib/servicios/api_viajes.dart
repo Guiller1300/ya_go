@@ -68,10 +68,10 @@ class ApiViajes {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final latKey = data.containsKey('latitud') ? 'latitud' : 'Latitud';
-        final lngKey =
-            data.containsKey('longitud') ? 'longitud' : 'Longitud';
-        final timeKey =
-            data.containsKey('actualizado') ? 'actualizado' : 'Actualizado';
+        final lngKey = data.containsKey('longitud') ? 'longitud' : 'Longitud';
+        final timeKey = data.containsKey('actualizado')
+            ? 'actualizado'
+            : 'Actualizado';
 
         return {
           'latitud': (data[latKey] as num).toDouble(),
@@ -124,7 +124,7 @@ class ApiViajes {
       if (response.statusCode == 302 || response.statusCode == 301) {
         return {
           'exito': false,
-          'mensaje': 'Error de autenticación. Tu token puede haber expirado.'
+          'mensaje': 'Error de autenticación. Tu token puede haber expirado.',
         };
       }
 
@@ -132,7 +132,7 @@ class ApiViajes {
       if (response.body.isEmpty) {
         return {
           'exito': false,
-          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)'
+          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)',
         };
       }
 
@@ -291,7 +291,7 @@ class ApiViajes {
       if (response.body.isEmpty) {
         return {
           'exito': false,
-          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)'
+          'mensaje': 'El servidor no respondió correctamente (respuesta vacía)',
         };
       }
 
@@ -307,7 +307,7 @@ class ApiViajes {
       if (response.statusCode == 400) {
         return {
           'exito': false,
-          'mensaje': data['mensaje'] ?? 'Datos de calificación inválidos'
+          'mensaje': data['mensaje'] ?? 'Datos de calificación inválidos',
         };
       }
 
@@ -332,6 +332,10 @@ class ApiViajes {
   // ============================================
   // 📋 4️⃣ OBTENER MIS VIAJES
   // ============================================
+
+  // ============================================
+  // 📋 4️⃣ OBTENER MIS VIAJES
+  // ============================================
   static Future<List<Viaje>> obtenerMisViajes() async {
     try {
       final token = await SesionServicio.obtenerToken();
@@ -346,6 +350,7 @@ class ApiViajes {
       );
 
       if (response.statusCode == 200) {
+        debugPrint('📦 Viajes raw: ${response.body}');
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((e) => Viaje.fromJson(e)).toList();
       }
@@ -355,10 +360,12 @@ class ApiViajes {
         return [];
       }
 
-      //print('⚠️ Error al obtener viajes: ${response.statusCode}');
+      debugPrint(
+        '⚠️ Error al obtener viajes: ${response.statusCode} - ${response.body}',
+      );
       return [];
     } catch (e) {
-      //print('⚠️ Error de conexión: $e');
+      debugPrint('❌ Error en obtenerMisViajes: $e');
       return [];
     }
   }

@@ -26,6 +26,8 @@ import 'presentacion/pantallas/cliente/seleccionar_punto_mapa_pantalla.dart';
 import 'presentacion/pantallas/cliente/resumen_viaje_pantalla.dart';
 import 'presentacion/pantallas/cliente/viaje_en_progreso_pantalla.dart';
 import 'presentacion/pantallas/cliente/calificacion_pantalla.dart';
+import 'presentacion/pantallas/comun/lista_viajes_pantalla.dart';
+import 'presentacion/pantallas/comun/detalle_viaje_pantalla.dart';
 
 // Conductor
 import 'presentacion/pantallas/conductor/inicio_conductor_pantalla.dart';
@@ -174,6 +176,17 @@ final _router = GoRouter(
           idViaje: args?['idViaje'] ?? 0,
           nombreConductor: args?['nombreConductor'] ?? 'Conductor',
         );
+      },
+    ),
+    GoRoute(
+      path: '/mis_viajes',
+      builder: (context, state) => const ListaViajesPantalla(),
+    ),
+    GoRoute(
+      path: '/detalle_viaje',
+      builder: (context, state) {
+        final viaje = state.extra as Viaje;
+        return DetalleViajePantalla(viaje: viaje);
       },
     ),
 

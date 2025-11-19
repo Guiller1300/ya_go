@@ -12,6 +12,8 @@ class Viaje {
   final double costo;
   final String? estado;
   final DateTime? fechaSolicitud;
+  final String? nombrePasajero;
+  final String? nombreConductor;
 
   Viaje({
     this.idViaje,
@@ -27,6 +29,8 @@ class Viaje {
     required this.costo,
     this.estado,
     this.fechaSolicitud,
+    this.nombrePasajero,
+    this.nombreConductor,
   });
 
   Map<String, dynamic> toJson() => {
@@ -56,6 +60,16 @@ class Viaje {
         ? DateTime.parse(json['FechaSolicitud'])
         : json['fechaSolicitud'] != null
         ? DateTime.parse(json['fechaSolicitud'])
+        : null,
+    nombrePasajero: json['Pasajero'] != null
+        ? (json['Pasajero']['Nombre'] ?? json['Pasajero']['nombre'])
+        : json['pasajero'] != null
+        ? (json['pasajero']['Nombre'] ?? json['pasajero']['nombre'])
+        : null,
+    nombreConductor: json['Conductor'] != null
+        ? (json['Conductor']['Nombre'] ?? json['Conductor']['nombre'])
+        : json['conductor'] != null
+        ? (json['conductor']['Nombre'] ?? json['conductor']['nombre'])
         : null,
   );
 }

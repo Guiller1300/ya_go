@@ -38,6 +38,10 @@ class MenuLateralWidget extends ConsumerWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
+                  _opcionMenu(Icons.history_rounded, 'Mis Viajes', () {
+                    context.pop(); // Cerrar drawer
+                    context.push('/mis_viajes');
+                  }),
                   _opcionMenu(Icons.security_rounded, 'Seguridad', () {}),
                   _opcionMenu(Icons.settings_rounded, 'Configuración', () {}),
                   _opcionMenu(Icons.help_outline_rounded, 'Ayuda', () {}),

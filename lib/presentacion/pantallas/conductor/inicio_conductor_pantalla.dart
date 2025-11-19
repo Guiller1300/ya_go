@@ -342,6 +342,11 @@ class _InicioConductorPantallaState
                 onPressed: () => context.go('/inicio_sesion'),
                 tooltip: 'Cerrar sesión',
               ),
+              IconButton(
+                icon: const Icon(Icons.history, color: Colors.white),
+                onPressed: () => context.push('/mis_viajes'),
+                tooltip: 'Historial de viajes',
+              ),
             ],
           ),
 
