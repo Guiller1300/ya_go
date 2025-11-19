@@ -48,6 +48,7 @@ class _ViajeEnProgresoPantallaState
   Timer? _pollingTimer;
   String? _conductorNombre;
   String? _conductorTelefono;
+  String? _conductorFotoUrl;
   bool _conductorAsignado = false;
   BitmapDescriptor? _iconoMototaxi;
   LatLng? _ubicacionConductor;
@@ -59,6 +60,7 @@ class _ViajeEnProgresoPantallaState
     super.initState();
     _cargarIconoConductor();
     _cargarRuta();
+    _verificarEstadoInicial(); // 🔍 Verificar estado inicial del viaje
     _iniciarPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(estadoViajeProvider.notifier).ocultarOverlay();
@@ -71,6 +73,38 @@ class _ViajeEnProgresoPantallaState
     _ubicacionTimer?.cancel();
     ref.read(estadoViajeProvider.notifier).mostrarOverlay();
     super.dispose();
+  }
+
+  // 🔍 Verificar el estado inicial del viaje al cargar la pantalla
+  Future<void> _verificarEstadoInicial() async {
+    final resultado = await ApiViajes.verificarEstadoViaje(widget.idViaje);
+
+    if (!mounted) return;
+
+    if (resultado['exito'] == true) {
+      final estado = resultado['estado'];
+      final conductor = resultado['conductor'];
+
+      if (estado == 'Aceptado' || estado == 'EnCurso') {
+        // El viaje ya tiene conductor asignado
+        setState(() {
+          _conductorAsignado = true;
+          _conductorNombre = conductor?['nombre'] ?? 'Conductor';
+          _conductorTelefono = conductor?['telefono'];
+          _conductorFotoUrl = conductor?['fotoUrl'];
+
+          if (estado == 'Aceptado') {
+            _estado = 'Conductor en camino: $_conductorNombre';
+          } else if (estado == 'EnCurso') {
+            _estado = 'Viaje en curso';
+          }
+        });
+
+        // Iniciar seguimiento de ubicación del conductor
+        _iniciarSeguimientoUbicacionCliente();
+        await _actualizarUbicacionConductorDesdeServidor();
+      }
+    }
   }
 
   void _iniciarPolling() {
@@ -120,6 +154,7 @@ class _ViajeEnProgresoPantallaState
             _conductorAsignado = true;
             _conductorNombre = conductor?['nombre'] ?? 'Conductor';
             _conductorTelefono = conductor?['telefono'];
+            _conductorFotoUrl = conductor?['fotoUrl'];
             _estado = 'Conductor en camino: $_conductorNombre';
           });
 
@@ -631,15 +666,31 @@ class _ViajeEnProgresoPantallaState
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.person, color: Colors.green),
-                  ),
-                  const SizedBox(width: 10),
+                  // Avatar del conductor con imagen o ícono por defecto
+                  _conductorFotoUrl != null && _conductorFotoUrl!.isNotEmpty
+                      ? Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.green, width: 2),
+                            image: DecorationImage(
+                              image: NetworkImage(_conductorFotoUrl!),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.green, width: 2),
+                          ),
+                          child: const Icon(Icons.person, color: Colors.green, size: 28),
+                        ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

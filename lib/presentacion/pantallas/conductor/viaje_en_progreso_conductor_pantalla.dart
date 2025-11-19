@@ -518,6 +518,67 @@ class _ViajeEnProgresoConductorPantallaState
             ],
           ),
           const SizedBox(height: 20),
+
+          // 👤 Información del pasajero
+          if (widget.viaje.nombrePasajero != null) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Row(
+                children: [
+                  // Avatar del pasajero
+                  widget.viaje.fotoPasajero != null && widget.viaje.fotoPasajero!.isNotEmpty
+                      ? Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.blue, width: 2),
+                            image: DecorationImage(
+                              image: NetworkImage(widget.viaje.fotoPasajero!),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.blue, width: 2),
+                          ),
+                          child: const Icon(Icons.person, color: Colors.blue, size: 28),
+                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tu pasajero',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                        Text(
+                          widget.viaje.nombrePasajero ?? 'Pasajero',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+
           // Earnings display
           Container(
             padding: const EdgeInsets.all(16),

@@ -5,7 +5,18 @@ import 'google_auth_servicio.dart';
 import '../modelos/usuario.dart';
 
 class SesionServicio {
-  static const _storage = FlutterSecureStorage();
+  // 🔐 Configuración de FlutterSecureStorage con opciones para Android
+  // Esto previene la pérdida de datos durante hot restart
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
+      // Esto asegura que los datos persistan incluso durante hot restart
+      resetOnError: false,
+    ),
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.first_unlock,
+    ),
+  );
 
   // Claves
   static const _tokenKey = 'token';

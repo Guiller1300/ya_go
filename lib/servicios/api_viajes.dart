@@ -334,12 +334,54 @@ class ApiViajes {
   // ============================================
 
   // ============================================
+  // 🔄 OBTENER VIAJE ACTIVO (Pendiente, Aceptado o EnCurso)
+  // ============================================
+  static Future<Viaje?> obtenerViajeActivo() async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        debugPrint('⚠️ No hay token disponible para obtener viaje activo.');
+        return null;
+      }
+
+      final viajes = await obtenerMisViajes();
+
+      // Buscar el viaje más reciente que esté en estado activo
+      final viajeActivo = viajes.where((v) =>
+        v.estado == 'Pendiente' ||
+        v.estado == 'Aceptado' ||
+        v.estado == 'EnCurso'
+      ).isNotEmpty
+        ? viajes.firstWhere((v) =>
+            v.estado == 'Pendiente' ||
+            v.estado == 'Aceptado' ||
+            v.estado == 'EnCurso'
+          )
+        : null;
+
+      if (viajeActivo != null) {
+        debugPrint('🚗 Viaje activo encontrado: ID ${viajeActivo.idViaje}, Estado: ${viajeActivo.estado}');
+      } else {
+        debugPrint('✅ No hay viajes activos en curso.');
+      }
+
+      return viajeActivo;
+    } catch (e) {
+      debugPrint('❌ Error obteniendo viaje activo: $e');
+      return null;
+    }
+  }
+
+  // ============================================
   // 📋 4️⃣ OBTENER MIS VIAJES
   // ============================================
   static Future<List<Viaje>> obtenerMisViajes() async {
     try {
       final token = await SesionServicio.obtenerToken();
-      if (token == null || token.isEmpty) return [];
+      if (token == null || token.isEmpty) {
+        debugPrint('⚠️ No hay token disponible. Usuario debe iniciar sesión.');
+        return [];
+      }
 
       final response = await http.get(
         Uri.parse('$_baseUrl/mis-viajes'),
@@ -356,7 +398,10 @@ class ApiViajes {
       }
 
       if (response.statusCode == 401) {
-        //print('⚠️ Token expirado o inválido.');
+        debugPrint(
+          '⚠️ Token expirado o inválido. El usuario debe volver a iniciar sesión.',
+        );
+        // En producción, aquí podrías limpiar la sesión y redirigir al login
         return [];
       }
 

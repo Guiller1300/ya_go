@@ -33,6 +33,7 @@ import 'presentacion/pantallas/comun/detalle_viaje_pantalla.dart';
 import 'presentacion/pantallas/conductor/inicio_conductor_pantalla.dart';
 import 'presentacion/pantallas/conductor/viaje_aceptado_conductor_pantalla.dart';
 import 'presentacion/pantallas/conductor/viaje_en_progreso_conductor_pantalla.dart';
+import 'presentacion/pantallas/conductor/perfil_conductor_pantalla.dart';
 
 import 'proveedores/estado_viaje_proveedor.dart';
 
@@ -208,6 +209,10 @@ final _router = GoRouter(
         final viaje = state.extra as Viaje?;
         return ViajeEnProgresoConductorPantalla(viaje: viaje!);
       },
+    ),
+    GoRoute(
+      path: '/conductor/perfil',
+      builder: (context, state) => const PerfilConductorPantalla(),
     ),
   ],
 );

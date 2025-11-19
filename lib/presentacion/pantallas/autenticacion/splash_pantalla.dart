@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../servicios/sesion_servicio.dart';
+import '../../../servicios/api_viajes.dart';
 import '../../../proveedores/usuario_proveedor.dart';
+import '../../../proveedores/estado_viaje_proveedor.dart';
 
 class SplashPantalla extends ConsumerStatefulWidget {
   const SplashPantalla({super.key});
@@ -47,13 +49,67 @@ class _SplashPantallaState extends ConsumerState<SplashPantalla>
       debugPrint('👤 Sesión detectada: ${usuario.nombre ?? usuario.email}');
       debugPrint('🎭 Roles del usuario: ${usuario.roles}');
 
-      // Redirigir según el rol del usuario
-      if (usuario.roles.contains('Conductor')) {
-        debugPrint('🚗 Usuario es conductor, redirigiendo a /conductor/inicio');
-        context.go('/conductor/inicio');
+      // 🔍 Verificar si hay un viaje activo
+      final viajeActivo = await ApiViajes.obtenerViajeActivo();
+
+      if (!mounted) return;
+
+      if (viajeActivo != null) {
+        debugPrint('🚗 Viaje activo detectado al iniciar app: ${viajeActivo.idViaje}');
+
+        // Determinar si el usuario es conductor o cliente en este viaje
+        final userId = await SesionServicio.obtenerUserId();
+
+        if (!mounted) return;
+
+        final esConductor = viajeActivo.idConductor == userId;
+
+        if (esConductor) {
+          // 🚗 Conductor - Redirigir según el estado del viaje
+          debugPrint('🚕 Usuario es el conductor del viaje activo');
+
+          if (viajeActivo.estado == 'Aceptado') {
+            // Conductor va camino al origen
+            context.go('/conductor/viaje_aceptado', extra: viajeActivo);
+          } else if (viajeActivo.estado == 'EnCurso') {
+            // Viaje en progreso
+            context.go('/conductor/viaje_en_progreso', extra: viajeActivo);
+          } else {
+            // Pendiente - ir al inicio del conductor
+            context.go('/conductor/inicio');
+          }
+        } else {
+          // 👤 Cliente - Redirigir a la pantalla de viaje en progreso
+          debugPrint('👤 Usuario es el cliente del viaje activo');
+
+          // Configurar el estado del viaje en el provider
+          ref.read(estadoViajeProvider.notifier).iniciarEspera(
+            idViaje: viajeActivo.idViaje!,
+            origenLat: viajeActivo.origenLat,
+            origenLng: viajeActivo.origenLng,
+            destinoLat: viajeActivo.destinoLat,
+            destinoLng: viajeActivo.destinoLng,
+            costo: viajeActivo.costo,
+          );
+
+          context.go('/viaje_en_progreso', extra: {
+            'idViaje': viajeActivo.idViaje,
+            'origenLat': viajeActivo.origenLat,
+            'origenLng': viajeActivo.origenLng,
+            'destinoLat': viajeActivo.destinoLat,
+            'destinoLng': viajeActivo.destinoLng,
+            'costo': viajeActivo.costo,
+          });
+        }
       } else {
-        debugPrint('👤 Usuario es cliente, redirigiendo a /inicio');
-        context.go('/inicio');
+        // No hay viaje activo, redirigir a la pantalla de inicio según rol
+        if (usuario.roles.contains('Conductor')) {
+          debugPrint('🚗 Usuario es conductor, redirigiendo a /conductor/inicio');
+          context.go('/conductor/inicio');
+        } else {
+          debugPrint('👤 Usuario es cliente, redirigiendo a /inicio');
+          context.go('/inicio');
+        }
       }
     } else {
       debugPrint('🚪 Sin sesión previa, redirigiendo al login...');

@@ -14,6 +14,8 @@ class Viaje {
   final DateTime? fechaSolicitud;
   final String? nombrePasajero;
   final String? nombreConductor;
+  final String? fotoPasajero;
+  final String? fotoConductor;
 
   Viaje({
     this.idViaje,
@@ -31,6 +33,8 @@ class Viaje {
     this.fechaSolicitud,
     this.nombrePasajero,
     this.nombreConductor,
+    this.fotoPasajero,
+    this.fotoConductor,
   });
 
   Map<String, dynamic> toJson() => {
@@ -47,7 +51,12 @@ class Viaje {
     idViaje: json['IdViaje'] ?? json['idViaje'],
     idPasajero: json['IdPasajero'] ?? json['idPasajero'],
     idConductor: json['IdConductor'] ?? json['idConductor'],
-    telefonoCliente: json['TelefonoCliente'] ?? json['telefonoCliente'],
+    // Mapear teléfono del cliente desde el objeto Pasajero si existe
+    telefonoCliente: json['Pasajero'] != null
+        ? (json['Pasajero']['PhoneNumber'] ?? json['Pasajero']['phoneNumber'])
+        : json['pasajero'] != null
+        ? (json['pasajero']['PhoneNumber'] ?? json['pasajero']['phoneNumber'])
+        : json['TelefonoCliente'] ?? json['telefonoCliente'],
     origenLat: (json['OrigenLat'] ?? json['origenLat'] ?? 0).toDouble(),
     origenLng: (json['OrigenLng'] ?? json['origenLng'] ?? 0).toDouble(),
     destinoLat: (json['DestinoLat'] ?? json['destinoLat'] ?? 0).toDouble(),
@@ -70,6 +79,16 @@ class Viaje {
         ? (json['Conductor']['Nombre'] ?? json['Conductor']['nombre'])
         : json['conductor'] != null
         ? (json['conductor']['Nombre'] ?? json['conductor']['nombre'])
+        : null,
+    fotoPasajero: json['Pasajero'] != null
+        ? (json['Pasajero']['FotoUrl'] ?? json['Pasajero']['fotoUrl'])
+        : json['pasajero'] != null
+        ? (json['pasajero']['FotoUrl'] ?? json['pasajero']['fotoUrl'])
+        : null,
+    fotoConductor: json['Conductor'] != null
+        ? (json['Conductor']['FotoUrl'] ?? json['Conductor']['fotoUrl'])
+        : json['conductor'] != null
+        ? (json['conductor']['FotoUrl'] ?? json['conductor']['fotoUrl'])
         : null,
   );
 }

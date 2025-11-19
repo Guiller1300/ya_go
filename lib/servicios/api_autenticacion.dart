@@ -4,13 +4,8 @@ import '../modelos/login_respuesta.dart';
 import '../configuracion/app_config.dart';
 
 class ApiAutenticacion {
-  // 🔹 Base URL centralizada
-  //  static const String _baseUrl = 'http://192.168.0.12:5197/api/auth';
   static final String _baseUrl = '${AppConfig.apiBaseUrl}/auth';
 
-  // ================================
-  // 1️⃣ Enviar OTP por correo
-  // ================================
   static Future<bool> enviarOtpPorCorreo(String correo, String telefono) async {
     final url = Uri.parse('$_baseUrl/enviar-otp-correo');
     final body = {'correo': correo, 'telefono': telefono};
@@ -35,9 +30,6 @@ class ApiAutenticacion {
     }
   }
 
-  // ================================
-  // 2️⃣ Verificar código OTP
-  // ================================
   static Future<LoginRespuesta?> verificarOtp(
     String correo,
     String telefono,
@@ -75,9 +67,6 @@ class ApiAutenticacion {
     }
   }
 
-  // ================================
-  // 3️⃣ Login con Google
-  // ================================
   static Future<LoginRespuesta?> loginConGoogle(String idToken) async {
     final url = Uri.parse('$_baseUrl/login/google');
     final body = {'idToken': idToken};
@@ -103,9 +92,6 @@ class ApiAutenticacion {
     }
   }
 
-  // ================================
-  // 4️⃣ Actualizar teléfono
-  // ================================
   static Future<bool> actualizarTelefono(String email, String telefono) async {
     final url = Uri.parse('$_baseUrl/actualizar-telefono');
     final body = {'email': email, 'telefono': telefono};
@@ -130,11 +116,10 @@ class ApiAutenticacion {
     }
   }
 
-  // ================================
-  // 5️⃣ Login con email y contraseña (para conductores)
-  // ================================
   static Future<LoginRespuesta?> loginConEmailPassword(
-      String email, String password) async {
+    String email,
+    String password,
+  ) async {
     final url = Uri.parse('$_baseUrl/login');
     final body = {'email': email, 'password': password};
 
@@ -159,9 +144,6 @@ class ApiAutenticacion {
     }
   }
 
-  // ================================
-  // 6️⃣ Logout
-  // ================================
   static Future<void> logout() async {
     final url = Uri.parse('$_baseUrl/logout');
 
@@ -170,6 +152,60 @@ class ApiAutenticacion {
       print('[INFO] Sesión cerrada en servidor');
     } catch (e) {
       print('[EXCEPCIÓN] Error al cerrar sesión: $e');
+    }
+  }
+
+  static Future<String?> subirFotoPerfil(
+    String usuarioId,
+    String imagePath,
+  ) async {
+    final url = Uri.parse('${AppConfig.apiBaseUrl}/UsuariosApi/subir-foto');
+
+    try {
+      var request = http.MultipartRequest('POST', url);
+      request.fields['usuarioId'] = usuarioId;
+      request.files.add(
+        await http.MultipartFile.fromPath('archivo', imagePath),
+      );
+
+      var streamedResponse = await request.send();
+      var response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        print('[OK] Foto subida correctamente: ${data['fotoUrl']}');
+        return data['fotoUrl'];
+      } else {
+        print('[ERROR] Error al subir foto. Status: ${response.statusCode}');
+        print('[ERROR] Body: ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en subirFotoPerfil: $e');
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> obtenerEstadisticasConductor(
+    String usuarioId,
+  ) async {
+    final url = Uri.parse(
+      '${AppConfig.apiBaseUrl}/UsuariosApi/estadisticas/$usuarioId',
+    );
+
+    try {
+      final response = await http.get(url);
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data;
+      } else {
+        print('[ERROR] Error al obtener estadísticas: ${response.statusCode}');
+        return null;
+      }
+    } catch (e) {
+      print('[EXCEPCIÓN] Error en obtenerEstadisticasConductor: $e');
+      return null;
     }
   }
 }

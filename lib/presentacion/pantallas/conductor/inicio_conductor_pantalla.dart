@@ -10,6 +10,7 @@ import '../../../servicios/api_conductor.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../proveedores/usuario_proveedor.dart';
 import '../../../configuracion/app_config.dart';
+import '../../widgets/menu_lateral_conductor_widget.dart';
 
 class InicioConductorPantalla extends ConsumerStatefulWidget {
   const InicioConductorPantalla({super.key});
@@ -27,6 +28,7 @@ class _InicioConductorPantallaState
   Timer? _pollingTimer;
 
   // 📍 Map variables
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final Completer<GoogleMapController> _mapController = Completer();
   LatLng _posicionConductor = const LatLng(12.136389, -86.251389);
   bool _cargandoUbicacion = true;
@@ -240,6 +242,8 @@ class _InicioConductorPantallaState
     final usuario = ref.watch(usuarioProveedor);
 
     return Scaffold(
+      key: _scaffoldKey,
+      drawer: const MenuLateralConductorWidget(),
       backgroundColor: Colors.grey.shade100,
       body: SafeArea(
         child: Column(
@@ -336,16 +340,11 @@ class _InicioConductorPantallaState
                   ],
                 ),
               ),
-              // Logout button
+              // Menu button
               IconButton(
-                icon: const Icon(Icons.logout, color: Colors.white),
-                onPressed: () => context.go('/inicio_sesion'),
-                tooltip: 'Cerrar sesión',
-              ),
-              IconButton(
-                icon: const Icon(Icons.history, color: Colors.white),
-                onPressed: () => context.push('/mis_viajes'),
-                tooltip: 'Historial de viajes',
+                icon: const Icon(Icons.menu, color: Colors.white),
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                tooltip: 'Menú',
               ),
             ],
           ),

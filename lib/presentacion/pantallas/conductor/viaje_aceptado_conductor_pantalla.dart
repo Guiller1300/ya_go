@@ -644,39 +644,85 @@ class _ViajeAceptadoConductorPantallaState
 
           const SizedBox(height: 20),
 
-          // Action buttons row
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _llamarCliente,
-                  icon: const Icon(Icons.phone, size: 20),
-                  label: const Text('Llamar'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: BorderSide(color: Colors.green.shade300, width: 2),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+          // 👤 Información del pasajero
+          if (widget.viaje.nombrePasajero != null) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Row(
+                children: [
+                  // Avatar del pasajero
+                  widget.viaje.fotoPasajero != null && widget.viaje.fotoPasajero!.isNotEmpty
+                      ? Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.blue, width: 2),
+                            image: DecorationImage(
+                              image: NetworkImage(widget.viaje.fotoPasajero!),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.blue, width: 2),
+                          ),
+                          child: const Icon(Icons.person, color: Colors.blue, size: 28),
+                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Tu pasajero',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                        Text(
+                          widget.viaje.nombrePasajero ?? 'Pasajero',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _abrirNavegacion,
-                  icon: const Icon(Icons.navigation, size: 20),
-                  label: const Text('Navegar'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: BorderSide(color: Colors.blue.shade300, width: 2),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  IconButton(
+                    onPressed: _llamarCliente,
+                    icon: const Icon(Icons.phone, color: Colors.blue),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+
+          // Action button - Navegar
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _abrirNavegacion,
+              icon: const Icon(Icons.navigation, size: 20),
+              label: const Text('Abrir en Google Maps'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                side: BorderSide(color: Colors.blue.shade300, width: 2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ],
+            ),
           ),
 
           const SizedBox(height: 12),

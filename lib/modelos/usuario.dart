@@ -4,6 +4,7 @@ class Usuario {
   final String? nombre;
   final String? apellido;
   final String? telefono;
+  final String? fotoUrl;
   final List<String> roles;
 
   Usuario({
@@ -12,6 +13,7 @@ class Usuario {
     this.nombre,
     this.apellido,
     this.telefono,
+    this.fotoUrl,
     required this.roles,
   });
 
@@ -22,17 +24,18 @@ class Usuario {
       nombre: json['nombre'] ?? json['Nombre'],
       apellido: json['apellido'] ?? json['Apellido'],
       telefono: json['telefono'] ?? json['phoneNumber'] ?? json['PhoneNumber'],
+      fotoUrl: json['fotoUrl'] ?? json['FotoUrl'],
       roles: List<String>.from(json['roles'] ?? json['Roles'] ?? []),
     );
   }
 
-  // ✅ Método para clonar el usuario y modificar campos específicos
   Usuario copyWith({
     String? id,
     String? email,
     String? nombre,
     String? apellido,
     String? telefono,
+    String? fotoUrl,
     List<String>? roles,
   }) {
     return Usuario(
@@ -41,6 +44,7 @@ class Usuario {
       nombre: nombre ?? this.nombre,
       apellido: apellido ?? this.apellido,
       telefono: telefono ?? this.telefono,
+      fotoUrl: fotoUrl ?? this.fotoUrl,
       roles: roles ?? this.roles,
     );
   }
