@@ -55,13 +55,19 @@ class _ViajeEnProgresoPantallaState
   bool _centradoConductor = false;
   Timer? _ubicacionTimer;
 
+  // 🕐 Cuenta regresiva
+  Timer? _cuentaRegresivaTimer;
+  int _segundosRestantes = 180; // 3 minutos = 180 segundos
+  DateTime? _fechaSolicitudViaje;
+
   @override
   void initState() {
     super.initState();
     _cargarIconoConductor();
     _cargarRuta();
-    _verificarEstadoInicial(); // 🔍 Verificar estado inicial del viaje
+    _verificarEstadoInicial(); // 🔍 Verificar estado inicial del viaje (cargará el tiempo real)
     _iniciarPolling();
+    // NO iniciar cuenta regresiva aquí - se iniciará después de obtener la fecha del servidor
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(estadoViajeProvider.notifier).ocultarOverlay();
@@ -73,8 +79,63 @@ class _ViajeEnProgresoPantallaState
   void dispose() {
     _pollingTimer?.cancel();
     _ubicacionTimer?.cancel();
-    ref.read(estadoViajeProvider.notifier).mostrarOverlay();
+    _cuentaRegresivaTimer?.cancel();
+    // No usar ref después de dispose, solo cancelar los timers
     super.dispose();
+  }
+
+  // 🕐 Iniciar cuenta regresiva de 10 minutos
+  void _iniciarCuentaRegresiva() {
+    _cuentaRegresivaTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      setState(() {
+        _segundosRestantes--;
+      });
+
+      // Si llega a 0, expirar el viaje
+      if (_segundosRestantes <= 0) {
+        timer.cancel();
+        _expirarViaje();
+      }
+    });
+  }
+
+  // ⏰ Expirar el viaje automáticamente
+  Future<void> _expirarViaje() async {
+    debugPrint('⏰ Viaje expirado por timeout de 3 minutos');
+
+    _pollingTimer?.cancel();
+    _ubicacionTimer?.cancel();
+    _cuentaRegresivaTimer?.cancel();
+
+    if (!mounted) return;
+
+    ref.read(estadoViajeProvider.notifier).finalizar();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('El viaje ha expirado. No se encontró conductor disponible.'),
+        backgroundColor: Colors.orange,
+        duration: Duration(seconds: 3),
+      ),
+    );
+
+    await Future.delayed(const Duration(milliseconds: 1500));
+
+    if (mounted) {
+      context.go('/inicio');
+    }
+  }
+
+  // 🕐 Formatear tiempo restante (mm:ss)
+  String _formatearTiempoRestante() {
+    final minutos = _segundosRestantes ~/ 60;
+    final segundos = _segundosRestantes % 60;
+    return '${minutos.toString().padLeft(2, '0')}:${segundos.toString().padLeft(2, '0')}';
   }
 
   // 🔍 Verificar el estado inicial del viaje al cargar la pantalla
@@ -86,9 +147,54 @@ class _ViajeEnProgresoPantallaState
     if (resultado['exito'] == true) {
       final estado = resultado['estado'];
       final conductor = resultado['conductor'];
+      final fechaSolicitudStr = resultado['fechaSolicitud'];
+
+      debugPrint('🔍 Estado del viaje: $estado');
+      debugPrint('🔍 FechaSolicitud recibida: $fechaSolicitudStr');
+
+      // 🕐 Calcular tiempo restante real basado en FechaSolicitud del servidor
+      if (fechaSolicitudStr != null) {
+        try {
+          // Parsear el DateTime - si termina en Z es UTC, si no, tratarlo como UTC también
+          DateTime fechaSolicitud;
+          if (fechaSolicitudStr.endsWith('Z')) {
+            fechaSolicitud = DateTime.parse(fechaSolicitudStr);
+          } else {
+            // Si no tiene Z, asumimos que es UTC y lo parseamos como tal
+            fechaSolicitud = DateTime.parse(fechaSolicitudStr + 'Z');
+          }
+
+          // Obtener la hora actual en UTC correctamente
+          final ahora = DateTime.now().toUtc();
+          final tiempoTranscurrido = ahora.difference(fechaSolicitud).inSeconds;
+          final tiempoRestante = 180 - tiempoTranscurrido; // 3 minutos = 180 segundos
+
+          setState(() {
+            _fechaSolicitudViaje = fechaSolicitud;
+            _segundosRestantes = tiempoRestante > 0 ? tiempoRestante : 0;
+          });
+
+          debugPrint('⏰ FechaSolicitudStr recibida: $fechaSolicitudStr');
+          debugPrint('⏰ FechaSolicitud parseada: $fechaSolicitud');
+          debugPrint('⏰ DateTime.now(): ${DateTime.now()}');
+          debugPrint('⏰ Ahora UTC: $ahora');
+          debugPrint('⏰ Tiempo transcurrido: $tiempoTranscurrido segundos');
+          debugPrint('⏰ Tiempo restante: $_segundosRestantes segundos');
+        } catch (e) {
+          debugPrint('⚠️ Error parseando FechaSolicitud: $e');
+        }
+      }
+
+      // Iniciar cuenta regresiva si el viaje está pendiente
+      if (estado == 'Pendiente') {
+        debugPrint('⏰ Iniciando cuenta regresiva...');
+        _iniciarCuentaRegresiva();
+      }
 
       if (estado == 'Aceptado' || estado == 'EnCurso') {
-        // El viaje ya tiene conductor asignado
+        // El viaje ya tiene conductor asignado - DETENER CUENTA REGRESIVA
+        _cuentaRegresivaTimer?.cancel();
+
         setState(() {
           _conductorAsignado = true;
           _conductorNombre = conductor?['nombre'] ?? 'Conductor';
@@ -174,6 +280,8 @@ class _ViajeEnProgresoPantallaState
         } else if (estado == 'Aceptado' && !_conductorAsignado) {
           // NO cancelar el timer aquí - necesitamos seguir haciendo polling
           // para detectar "EnCurso" y "Finalizado"
+          // PERO SÍ detener la cuenta regresiva
+          _cuentaRegresivaTimer?.cancel();
 
           final conductor = resultado['conductor'];
           setState(() {
@@ -462,13 +570,134 @@ class _ViajeEnProgresoPantallaState
     }
   }
 
+  // 🚫 Mostrar diálogo para cancelar el viaje
+  void _mostrarDialogoCancelarViaje() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) {
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.cancel_outlined,
+                  size: 48,
+                  color: Colors.redAccent,
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '¿Cancelar viaje?',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Si sales ahora, tu viaje será cancelado. ¿Estás seguro de que quieres cancelar?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: Colors.black54),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(dialogContext); // Cerrar diálogo
+
+                      // Cancelar el viaje en el servidor
+                      final resultado = await ApiViajes.cancelarViaje(widget.idViaje);
+
+                      if (resultado['exito'] == true) {
+                        // Detener timers
+                        _pollingTimer?.cancel();
+                        _ubicacionTimer?.cancel();
+                        _cuentaRegresivaTimer?.cancel();
+
+                        // Limpiar estado
+                        ref.read(estadoViajeProvider.notifier).finalizar();
+
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Viaje cancelado'),
+                              backgroundColor: Colors.orange,
+                            ),
+                          );
+                          context.go('/inicio');
+                        }
+                      } else {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(resultado['mensaje'] ?? 'No se pudo cancelar el viaje'),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.redAccent,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Sí, cancelar viaje',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext); // Solo cerrar diálogo
+                  },
+                  child: const Text(
+                    'No, continuar',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final padding = MediaQuery.of(context).padding;
 
-    return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      body: Stack(
+    return PopScope(
+      canPop: false, // Evitar que el usuario pueda regresar con el botón de atrás
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+
+        // Mostrar diálogo de confirmación si intenta salir
+        _mostrarDialogoCancelarViaje();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.grey.shade100,
+        body: Stack(
         children: [
           Positioned.fill(
             child: GoogleMap(
@@ -495,6 +724,7 @@ class _ViajeEnProgresoPantallaState
             child: _buildBottomSheet(context, padding.bottom),
           ),
         ],
+        ),
       ),
     );
   }
@@ -504,11 +734,8 @@ class _ViajeEnProgresoPantallaState
       children: [
         GestureDetector(
           onTap: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/inicio');
-            }
+            // Mostrar diálogo de confirmación para cancelar viaje
+            _mostrarDialogoCancelarViaje();
           },
           child: Container(
             padding: const EdgeInsets.all(10),
@@ -689,13 +916,40 @@ class _ViajeEnProgresoPantallaState
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    _estado,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _estado,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      // Mostrar cuenta regresiva solo si NO hay conductor asignado
+                      if (!_conductorAsignado) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.timer, size: 16, color: Colors.orange),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Expira en: ${_formatearTiempoRestante()}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: _segundosRestantes < 60
+                                    ? Colors.red
+                                    : Colors.black54,
+                                fontWeight: _segundosRestantes < 60
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -823,59 +1077,8 @@ class _ViajeEnProgresoPantallaState
   }
 
   Future<void> _cancelarViajeCliente() async {
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancelar viaje'),
-        content: const Text('¿Seguro que deseas cancelar tu solicitud?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('No'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            child: const Text('Sí, cancelar'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmar != true || !mounted) return;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: CircularProgressIndicator(color: Colors.redAccent),
-      ),
-    );
-
-    final resultado = await ApiViajes.cancelarViaje(widget.idViaje);
-
-    if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-
-    if (resultado['exito'] == true) {
-      ref.read(estadoViajeProvider.notifier).finalizar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            resultado['mensaje'] ?? 'Viaje cancelado correctamente',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-      Navigator.pop(context);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(resultado['mensaje'] ?? 'No se pudo cancelar el viaje'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-    }
+    // Usar el mismo diálogo estilizado
+    _mostrarDialogoCancelarViaje();
   }
 
   Future<BitmapDescriptor> _crearIconoMototaxi() async {

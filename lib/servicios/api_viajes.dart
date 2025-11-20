@@ -35,6 +35,7 @@ class ApiViajes {
           'exito': true,
           'estado': data['estado'],
           'conductor': data['conductor'],
+          'fechaSolicitud': data['fechaSolicitud'],
         };
       }
 
