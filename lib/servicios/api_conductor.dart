@@ -169,15 +169,41 @@ class ApiConductor {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({
-          'latitud': latitud,
-          'longitud': longitud,
-        }),
+        body: jsonEncode({'latitud': latitud, 'longitud': longitud}),
       );
 
       return response.statusCode == 200;
     } catch (e) {
       return false;
+    }
+  }
+
+  // ============================================
+  // 🔄 OBTENER VIAJE ACTUAL (RECUPERACIÓN)
+  // ============================================
+  static Future<Map<String, dynamic>> obtenerViajeActual() async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {'exito': false, 'mensaje': 'Usuario no autenticado'};
+      }
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/viaje-actual'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data;
+      }
+
+      return {'exito': false, 'mensaje': 'Error al obtener viaje actual'};
+    } catch (e) {
+      return {'exito': false, 'mensaje': 'Error: $e'};
     }
   }
 }

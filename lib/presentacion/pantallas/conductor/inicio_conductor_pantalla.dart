@@ -11,6 +11,7 @@ import '../../../modelos/viaje_model.dart';
 import '../../../proveedores/usuario_proveedor.dart';
 import '../../../configuracion/app_config.dart';
 import '../../widgets/menu_lateral_conductor_widget.dart';
+import '../../../servicios/servicio_verificacion.dart';
 
 class InicioConductorPantalla extends ConsumerStatefulWidget {
   const InicioConductorPantalla({super.key});
@@ -40,11 +41,36 @@ class _InicioConductorPantallaState
   int _tiempoEnLineaMin = 0;
   Timer? _tiempoEnLineaTimer;
 
+  // 🆕 Permission tracking
+  bool _permisosDenegados = false;
+  bool _mostrarDialogoPermisos = false;
+
   @override
   void initState() {
     super.initState();
     _obtenerUbicacionConductor();
     _cargarViajesPendientes();
+    _verificarViajeActivo(); // 🔍 Recuperar sesión de viaje si existe
+  }
+
+  Future<void> _verificarViajeActivo() async {
+    final resultado = await ApiConductor.obtenerViajeActual();
+    if (!mounted) return;
+
+    if (resultado['exito'] == true && resultado['viaje'] != null) {
+      final viajeData = resultado['viaje'];
+      final viaje = Viaje.fromJson(viajeData);
+
+      debugPrint(
+        '🔄 Recuperando viaje activo: ${viaje.idViaje} - Estado: ${viaje.estado}',
+      );
+
+      if (viaje.estado == 'Aceptado') {
+        context.go('/conductor/viaje_aceptado', extra: viaje);
+      } else if (viaje.estado == 'EnCurso') {
+        context.go('/conductor/viaje_en_progreso', extra: viaje);
+      }
+    }
   }
 
   @override
@@ -67,10 +93,28 @@ class _InicioConductorPantallaState
       if (permiso == LocationPermission.denied) {
         permiso = await Geolocator.requestPermission();
         if (permiso == LocationPermission.denied) {
-          setState(() => _cargandoUbicacion = false);
+          setState(() {
+            _cargandoUbicacion = false;
+            _permisosDenegados = true;
+            _mostrarDialogoPermisos = true;
+          });
           return;
         }
       }
+      if (permiso == LocationPermission.deniedForever) {
+        setState(() {
+          _cargandoUbicacion = false;
+          _permisosDenegados = true;
+          _mostrarDialogoPermisos = true;
+        });
+        return;
+      }
+
+      // Reset denied state if we have permission
+      setState(() {
+        _permisosDenegados = false;
+        _mostrarDialogoPermisos = false;
+      });
 
       final posicion = await Geolocator.getCurrentPosition();
       setState(() {
@@ -166,7 +210,15 @@ class _InicioConductorPantallaState
     _pollingTimer = null;
   }
 
-  void _toggleOnline() {
+  Future<void> _toggleOnline() async {
+    if (!_estaOnline) {
+      // Verificar requisitos antes de ponerse en línea
+      final requisitosOk = await ServicioVerificacion.verificarRequisitos(
+        context,
+      );
+      if (!requisitosOk) return;
+    }
+
     setState(() => _estaOnline = !_estaOnline);
     if (_estaOnline) {
       _cargarViajesPendientes();
@@ -246,22 +298,186 @@ class _InicioConductorPantallaState
       drawer: const MenuLateralConductorWidget(),
       backgroundColor: Colors.grey.shade100,
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            // ============================================
-            // 📱 HEADER: Status & Stats
-            // ============================================
-            _buildHeader(),
+            Column(
+              children: [
+                // ============================================
+                // 📱 HEADER: Status & Stats
+                // ============================================
+                _buildHeader(),
+
+                // ⚠️ Small persistent warning banner
+                if (_permisosDenegados)
+                  Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade600,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.1),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.location_off_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Activa la ubicación para recibir viajes',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () async {
+                            await Geolocator.openAppSettings();
+                            _obtenerUbicacionConductor();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Activar',
+                              style: TextStyle(
+                                color: Colors.orange.shade600,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // ============================================
+                // 🗺️ MAP SECTION
+                // ============================================
+                Expanded(flex: 2, child: _buildMapSection()),
+
+                // ============================================
+                // 📋 AVAILABLE TRIPS SECTION
+                // ============================================
+                Expanded(flex: 3, child: _buildTripsSection()),
+              ],
+            ),
 
             // ============================================
-            // 🗺️ MAP SECTION
+            // ⚠️ PERMISSION WARNING DIALOG
             // ============================================
-            Expanded(flex: 2, child: _buildMapSection()),
-
-            // ============================================
-            // 📋 AVAILABLE TRIPS SECTION
-            // ============================================
-            Expanded(flex: 3, child: _buildTripsSection()),
+            if (_mostrarDialogoPermisos)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black.withOpacity(0.5),
+                  child: Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.2),
+                            blurRadius: 10,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.location_off_rounded,
+                            size: 48,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Ubicación necesaria',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Para recibir solicitudes de viajes, necesitamos acceder a tu ubicación. Por favor activa los permisos en la configuración.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.black54,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () async {
+                                await Geolocator.openAppSettings();
+                                _obtenerUbicacionConductor();
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text(
+                                'Ir a Configuración',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton(
+                            onPressed: () {
+                              setState(() => _mostrarDialogoPermisos = false);
+                            },
+                            child: const Text(
+                              'Cancelar',
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

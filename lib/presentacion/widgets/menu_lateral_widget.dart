@@ -38,6 +38,10 @@ class MenuLateralWidget extends ConsumerWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
+                  _opcionMenu(Icons.person_rounded, 'Mi Perfil', () {
+                    context.pop(); // Cerrar drawer
+                    context.push('/perfil_pasajero');
+                  }),
                   _opcionMenu(Icons.history_rounded, 'Mis Viajes', () {
                     context.pop(); // Cerrar drawer
                     context.push('/mis_viajes');
@@ -169,9 +173,12 @@ class MenuLateralWidget extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          const CircleAvatar(
+          CircleAvatar(
             radius: 40,
-            backgroundImage: AssetImage('assets/images/perfil.png'),
+            backgroundImage: const AssetImage('assets/images/perfil.png'),
+            foregroundImage: usuario?.fotoUrl != null
+                ? NetworkImage(usuario!.fotoUrl!)
+                : null,
           ),
           const SizedBox(height: 12),
 

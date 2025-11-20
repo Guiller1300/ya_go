@@ -63,7 +63,9 @@ class _ViajeEnProgresoPantallaState
     _verificarEstadoInicial(); // 🔍 Verificar estado inicial del viaje
     _iniciarPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(estadoViajeProvider.notifier).ocultarOverlay();
+      if (mounted) {
+        ref.read(estadoViajeProvider.notifier).ocultarOverlay();
+      }
     });
   }
 
@@ -103,6 +105,30 @@ class _ViajeEnProgresoPantallaState
         // Iniciar seguimiento de ubicación del conductor
         _iniciarSeguimientoUbicacionCliente();
         await _actualizarUbicacionConductorDesdeServidor();
+      } else if (estado == 'Finalizado') {
+        // 🏁 Si entramos y ya está finalizado, redirigir a calificación
+        debugPrint('🏁 El viaje ya estaba finalizado al entrar.');
+        ref.read(estadoViajeProvider.notifier).finalizar();
+
+        if (mounted) {
+          GoRouter.of(context).go(
+            '/calificacion',
+            extra: {
+              'idViaje': widget.idViaje,
+              'nombreConductor': conductor?['nombre'] ?? 'Conductor',
+            },
+          );
+        }
+      } else if (estado == 'Cancelado') {
+        // ❌ Si entramos y está cancelado
+        debugPrint('❌ El viaje estaba cancelado al entrar.');
+        ref.read(estadoViajeProvider.notifier).finalizar();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Este viaje fue cancelado.')),
+          );
+          context.go('/inicio');
+        }
       }
     }
   }
@@ -248,6 +274,8 @@ class _ViajeEnProgresoPantallaState
             }
           }
         }
+      } else if (mounted) {
+        debugPrint('⚠️ Error polling estado: ${resultado['mensaje']}');
       }
     });
   }
@@ -475,7 +503,13 @@ class _ViajeEnProgresoPantallaState
     return Row(
       children: [
         GestureDetector(
-          onTap: () => Navigator.pop(context),
+          onTap: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/inicio');
+            }
+          },
           child: Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -557,13 +591,26 @@ class _ViajeEnProgresoPantallaState
                     color: const Color(0xFFFFE6E6),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: Text(
-                    'C\$ ${widget.costo.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      color: Colors.redAccent,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
+                  child: Row(
+                    children: [
+                      Text(
+                        'C\$ ${widget.costo.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: _verificarEstadoInicial,
+                        child: const Icon(
+                          Icons.refresh,
+                          size: 16,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -688,7 +735,11 @@ class _ViajeEnProgresoPantallaState
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.green, width: 2),
                           ),
-                          child: const Icon(Icons.person, color: Colors.green, size: 28),
+                          child: const Icon(
+                            Icons.person,
+                            color: Colors.green,
+                            size: 28,
+                          ),
                         ),
                   const SizedBox(width: 12),
                   Expanded(

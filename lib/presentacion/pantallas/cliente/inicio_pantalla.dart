@@ -12,6 +12,7 @@ import 'busqueda_destino_pantalla.dart';
 import '../../../proveedores/estado_viaje_proveedor.dart';
 import '../../widgets/menu_lateral_widget.dart';
 import '../../../configuracion/app_config.dart';
+import '../../../servicios/servicio_verificacion.dart';
 
 class InicioPantalla extends StatefulWidget {
   const InicioPantalla({super.key});
@@ -29,6 +30,8 @@ class _InicioPantallaState extends State<InicioPantalla>
   bool _buscandoDireccion = false;
   String? _direccionActual;
   String? _direccionSeleccionada;
+  bool _permisosDenegados = false; // 🆕 Track permission status
+  bool _mostrarDialogoPermisos = false; // 🆕 Control large dialog
 
   late AnimationController _animacionMenu;
   late Animation<double> _rotacionIcono;
@@ -111,14 +114,28 @@ class _InicioPantallaState extends State<InicioPantalla>
     if (permiso == LocationPermission.denied) {
       permiso = await Geolocator.requestPermission();
       if (permiso == LocationPermission.denied) {
-        setState(() => _cargandoUbicacion = false);
+        setState(() {
+          _cargandoUbicacion = false;
+          _permisosDenegados = true;
+          _mostrarDialogoPermisos = true; // Show large dialog initially
+        });
         return;
       }
     }
     if (permiso == LocationPermission.deniedForever) {
-      setState(() => _cargandoUbicacion = false);
+      setState(() {
+        _cargandoUbicacion = false;
+        _permisosDenegados = true;
+        _mostrarDialogoPermisos = true; // Show large dialog initially
+      });
       return;
     }
+
+    // Reset denied state if we have permission
+    setState(() {
+      _permisosDenegados = false;
+      _mostrarDialogoPermisos = false;
+    });
 
     final posicion = await Geolocator.getCurrentPosition();
     setState(() {
@@ -214,7 +231,10 @@ class _InicioPantallaState extends State<InicioPantalla>
     }
 
     // Calculate distance in km
-    final distanciaMetros = _calcularDistancia(_ubicacionUsuario!, _posicionInicial);
+    final distanciaMetros = _calcularDistancia(
+      _ubicacionUsuario!,
+      _posicionInicial,
+    );
     _distanciaKm = distanciaMetros / 1000;
 
     // Calculate time (assuming 25 km/h average speed)
@@ -295,7 +315,9 @@ class _InicioPantallaState extends State<InicioPantalla>
     }
 
     // Ensure at least 30% of caponeras are moving
-    final caponerasMoviendoseCount = _caponerasMoviendose.where((m) => m).length;
+    final caponerasMoviendoseCount = _caponerasMoviendose
+        .where((m) => m)
+        .length;
     final minMoviendose = (numCaponeras * 0.3).ceil();
 
     if (caponerasMoviendoseCount < minMoviendose) {
@@ -450,9 +472,9 @@ class _InicioPantallaState extends State<InicioPantalla>
         Marker(
           markerId: MarkerId('caponera_$i'),
           position: _caponerasPositions[i],
-          icon: _caponeraIcon ?? BitmapDescriptor.defaultMarkerWithHue(
-            BitmapDescriptor.hueYellow,
-          ),
+          icon:
+              _caponeraIcon ??
+              BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueYellow),
           anchor: const Offset(0.5, 0.5),
         ),
       );
@@ -778,6 +800,71 @@ class _InicioPantallaState extends State<InicioPantalla>
                     Expanded(child: _buildPickupDestinationCard()),
                   ],
                 ),
+                // ⚠️ Small persistent warning banner
+                if (_permisosDenegados) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade600,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.1),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.location_off_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Activa la ubicación para continuar',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () async {
+                            await Geolocator.openAppSettings();
+                            _obtenerUbicacion();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Activar',
+                              style: TextStyle(
+                                color: Colors.orange.shade600,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -815,6 +902,99 @@ class _InicioPantallaState extends State<InicioPantalla>
           // 📊 BOTTOM SHEET: Price estimate + Request button
           // ============================================
           Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomSheet()),
+
+          // ============================================
+          // ⚠️ PERMISSION WARNING BANNER
+          // ============================================
+          if (_mostrarDialogoPermisos)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                color: Colors.black.withOpacity(0.5),
+                child: Center(
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 24),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.2),
+                          blurRadius: 10,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.location_off_rounded,
+                          size: 48,
+                          color: Colors.redAccent,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Ubicación necesaria',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Para pedir una caponera, necesitamos acceder a tu ubicación. Por favor activa los permisos en la configuración.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 14, color: Colors.black54),
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () async {
+                              await Geolocator.openAppSettings();
+                              // Re-check after returning from settings
+                              _obtenerUbicacion();
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.redAccent,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text(
+                              'Ir a Configuración',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () {
+                            // Only close the large dialog, keep small banner visible
+                            setState(() => _mostrarDialogoPermisos = false);
+                          },
+                          child: const Text(
+                            'Cancelar',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -899,6 +1079,13 @@ class _InicioPantallaState extends State<InicioPantalla>
                     const SizedBox(height: 2),
                     GestureDetector(
                       onTap: () async {
+                        // Verificar requisitos antes de buscar destino
+                        final requisitosOk =
+                            await ServicioVerificacion.verificarRequisitos(
+                              context,
+                            );
+                        if (!requisitosOk) return;
+
                         final resultado = await Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -1095,6 +1282,13 @@ class _InicioPantallaState extends State<InicioPantalla>
                   child: ElevatedButton.icon(
                     onPressed: (canRequestRide && !esperando)
                         ? () async {
+                            // Verificar requisitos antes de pedir viaje
+                            final requisitosOk =
+                                await ServicioVerificacion.verificarRequisitos(
+                                  context,
+                                );
+                            if (!requisitosOk) return;
+
                             // Log request
                             debugPrint(
                               '🚕 Viaje solicitado: $_pickupLabel -> $_destinationLabel',
