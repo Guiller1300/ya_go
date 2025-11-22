@@ -13,9 +13,7 @@ class SesionServicio {
       // Esto asegura que los datos persistan incluso durante hot restart
       resetOnError: false,
     ),
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock,
-    ),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
   );
 
   // Claves
@@ -54,10 +52,12 @@ class SesionServicio {
   static Future<Usuario?> obtenerUsuario() async {
     final email = await _storage.read(key: _emailKey);
     final token = await _storage.read(key: _tokenKey);
+    final userId = await _storage.read(key: _userIdKey);
+
     if (email == null || token == null) return null;
 
     return Usuario(
-      id: '',
+      id: userId ?? '',
       email: email,
       nombre: await _storage.read(key: _nombreKey),
       apellido: await _storage.read(key: _apellidoKey),
