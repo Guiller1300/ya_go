@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../servicios/api_conductor.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../proveedores/usuario_proveedor.dart';
@@ -51,6 +52,53 @@ class _InicioConductorPantallaState
     _obtenerUbicacionConductor();
     _cargarViajesPendientes();
     _verificarViajeActivo(); // 🔍 Recuperar sesión de viaje si existe
+    _cargarEstadisticasHoy(); // 📊 Cargar estadísticas del día
+    _cargarTiempoEnLineaGuardado(); // 🕐 Cargar tiempo en línea del día
+  }
+
+  // 📊 Cargar estadísticas del día
+  Future<void> _cargarEstadisticasHoy() async {
+    final resultado = await ApiConductor.obtenerEstadisticasHoy();
+    if (mounted) {
+      setState(() {
+        _viajesCompletadosHoy = resultado['viajesCompletadosHoy'] ?? 0;
+        _gananciasHoy = (resultado['gananciasHoy'] ?? 0).toDouble();
+      });
+    }
+  }
+
+  // 🕐 Cargar tiempo en línea guardado del día
+  Future<void> _cargarTiempoEnLineaGuardado() async {
+    final prefs = await SharedPreferences.getInstance();
+    final fechaGuardada = prefs.getString('tiempo_en_linea_fecha');
+    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+
+    if (fechaGuardada == hoy) {
+      // Es el mismo día, cargar el tiempo acumulado
+      final minGuardados = prefs.getInt('tiempo_en_linea_min') ?? 0;
+      if (mounted) {
+        setState(() {
+          _tiempoEnLineaMin = minGuardados;
+        });
+      }
+    } else {
+      // Es un nuevo día, reiniciar el contador
+      await prefs.setString('tiempo_en_linea_fecha', hoy);
+      await prefs.setInt('tiempo_en_linea_min', 0);
+      if (mounted) {
+        setState(() {
+          _tiempoEnLineaMin = 0;
+        });
+      }
+    }
+  }
+
+  // 💾 Guardar tiempo en línea
+  Future<void> _guardarTiempoEnLinea() async {
+    final prefs = await SharedPreferences.getInstance();
+    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+    await prefs.setString('tiempo_en_linea_fecha', hoy);
+    await prefs.setInt('tiempo_en_linea_min', _tiempoEnLineaMin);
   }
 
   Future<void> _verificarViajeActivo() async {
@@ -192,15 +240,17 @@ class _InicioConductorPantallaState
     _pollingTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
       if (_estaOnline && mounted) {
         _cargarViajesPendientes();
+        _cargarEstadisticasHoy(); // Actualizar estadísticas en tiempo real
       }
     });
   }
 
   void _iniciarContadorTiempoEnLinea() {
     _tiempoEnLineaTimer?.cancel();
-    _tiempoEnLineaTimer = Timer.periodic(const Duration(minutes: 1), (timer) {
+    _tiempoEnLineaTimer = Timer.periodic(const Duration(minutes: 1), (timer) async {
       if (_estaOnline && mounted) {
         setState(() => _tiempoEnLineaMin++);
+        await _guardarTiempoEnLinea(); // Guardar cada minuto
       }
     });
   }
@@ -222,6 +272,7 @@ class _InicioConductorPantallaState
     setState(() => _estaOnline = !_estaOnline);
     if (_estaOnline) {
       _cargarViajesPendientes();
+      _cargarEstadisticasHoy(); // Actualizar estadísticas al ponerse en línea
       _iniciarPolling();
       _iniciarContadorTiempoEnLinea();
 
@@ -837,6 +888,66 @@ class _InicioConductorPantallaState
             ),
 
             const SizedBox(height: 16),
+
+            // 👤 Información del pasajero
+            if (viaje.nombrePasajero != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: Row(
+                  children: [
+                    // Avatar del pasajero
+                    viaje.fotoPasajero != null && viaje.fotoPasajero!.isNotEmpty
+                        ? Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.blue, width: 2),
+                              image: DecorationImage(
+                                image: NetworkImage(viaje.fotoPasajero!),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.blue, width: 2),
+                            ),
+                            child: const Icon(Icons.person, color: Colors.blue, size: 24),
+                          ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Pasajero',
+                            style: TextStyle(fontSize: 11, color: Colors.black54),
+                          ),
+                          Text(
+                            viaje.nombrePasajero ?? 'Sin nombre',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // Origin
             Row(

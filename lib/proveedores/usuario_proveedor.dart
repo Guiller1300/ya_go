@@ -25,8 +25,16 @@ class UsuarioNotifier extends StateNotifier<Usuario?> {
   // 🔐 Guardar usuario + token
   Future<void> establecerUsuario(Usuario usuario, {String? token}) async {
     state = usuario;
+
+    // Si no se proporciona token (ej. actualización de perfil), mantener el actual
+    String tokenFinal = token ?? '';
+    if (token == null) {
+      final tokenActual = await SesionServicio.obtenerToken();
+      tokenFinal = tokenActual ?? '';
+    }
+
     await SesionServicio.guardarSesion(
-      token: token ?? '',
+      token: tokenFinal,
       email: usuario.email,
       rol: usuario.roles.isNotEmpty ? usuario.roles.first : 'Cliente',
       userId: usuario.id,

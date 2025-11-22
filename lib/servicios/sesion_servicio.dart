@@ -35,6 +35,9 @@ class SesionServicio {
     String? apellido,
     String? telefono,
   }) async {
+    if (token.isEmpty) {
+      debugPrint('⚠️ ADVERTENCIA: Guardando sesión con token vacío');
+    }
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _emailKey, value: email);
     await _storage.write(key: _rolKey, value: rol);
@@ -54,7 +57,7 @@ class SesionServicio {
     final token = await _storage.read(key: _tokenKey);
     final userId = await _storage.read(key: _userIdKey);
 
-    if (email == null || token == null) return null;
+    if (email == null || token == null || token.isEmpty) return null;
 
     return Usuario(
       id: userId ?? '',
@@ -86,7 +89,7 @@ class SesionServicio {
   static Future<bool> haySesionActiva() async {
     final token = await _storage.read(key: _tokenKey);
     final email = await _storage.read(key: _emailKey);
-    return token != null && email != null;
+    return token != null && token.isNotEmpty && email != null;
   }
 
   // 🚪 Cerrar sesión completa

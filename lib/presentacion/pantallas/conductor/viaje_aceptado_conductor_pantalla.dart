@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../servicios/api_conductor.dart';
+import '../../../servicios/api_viajes.dart';
 import '../../../configuracion/app_config.dart';
 
 class ViajeAceptadoConductorPantalla extends StatefulWidget {
@@ -254,6 +255,19 @@ class _ViajeAceptadoConductorPantallaState
     );
   }
 
+  // Formatear teléfono con código de país Nicaragua (+505)
+  String _formatearTelefono(String telefono) {
+    // Limpiar el teléfono de espacios y guiones
+    String limpio = telefono.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+
+    // Si ya tiene código de país, retornarlo
+    if (limpio.startsWith('+')) return limpio;
+    if (limpio.startsWith('505')) return '+$limpio';
+
+    // Agregar código de Nicaragua
+    return '+505$limpio';
+  }
+
   Future<void> _llamarCliente() async {
     final phoneNumber = widget.viaje.telefonoCliente;
     if (phoneNumber == null || phoneNumber.isEmpty) {
@@ -267,14 +281,15 @@ class _ViajeAceptadoConductorPantallaState
       return;
     }
 
-    final url = Uri.parse('tel:$phoneNumber');
+    final telefonoFormateado = _formatearTelefono(phoneNumber);
+    final url = Uri.parse('tel:$telefonoFormateado');
 
     if (await canLaunchUrl(url)) {
       await launchUrl(url);
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se puede llamar a: $phoneNumber')),
+          SnackBar(content: Text('No se puede llamar a: $telefonoFormateado')),
         );
       }
     }
@@ -386,7 +401,7 @@ class _ViajeAceptadoConductorPantallaState
       builder: (context) => AlertDialog(
         title: const Text('¿Cancelar viaje?'),
         content: const Text(
-          '¿Estás seguro de que quieres cancelar este viaje?',
+          '¿Estás seguro de que quieres cancelar este viaje? El pasajero buscará otro conductor.',
         ),
         actions: [
           TextButton(
@@ -402,17 +417,33 @@ class _ViajeAceptadoConductorPantallaState
       ),
     );
 
-    if (confirmar == true && mounted) {
+    if (confirmar == true && mounted && widget.viaje.idViaje != null) {
       setState(() => _cargando = true);
 
-      // TODO: Implement cancel trip API
-      await Future.delayed(const Duration(seconds: 1));
+      final resultado = await ApiViajes.cancelarViajeConductor(
+        widget.viaje.idViaje!,
+      );
 
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Viaje cancelado')));
-        context.go('/conductor/inicio');
+        if (resultado['exito'] == true) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Viaje cancelado. El pasajero buscará otro conductor.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+          context.go('/conductor/inicio');
+        } else {
+          setState(() => _cargando = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(resultado['mensaje'] ?? 'Error al cancelar viaje'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     }
   }
@@ -584,55 +615,68 @@ class _ViajeAceptadoConductorPantallaState
 
   Widget _buildBottomSheet() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 20,
+            offset: const Offset(0, -5),
           ),
         ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Pickup location
+          // Drag Handle
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: 24),
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+
+          // Pickup Location Header
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: Colors.green.shade50,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.location_on,
-                  color: Colors.green,
+                child: Icon(
+                  Icons.location_on_rounded,
+                  color: Colors.green.shade700,
                   size: 24,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Punto de recogida',
                       style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey,
+                        fontSize: 13,
+                        color: Colors.grey.shade600,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       '${widget.viaje.origenLat.toStringAsFixed(4)}, ${widget.viaje.origenLng.toStringAsFixed(4)}',
                       style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                         color: Colors.black87,
                       ),
                     ),
@@ -642,111 +686,137 @@ class _ViajeAceptadoConductorPantallaState
             ],
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
 
-          // 👤 Información del pasajero
-          if (widget.viaje.nombrePasajero != null) ...[
+          // Passenger Card
+          if (widget.viaje.nombrePasajero != null)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blue.shade200),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.blue.shade100),
               ),
               child: Row(
                 children: [
-                  // Avatar del pasajero
-                  widget.viaje.fotoPasajero != null && widget.viaje.fotoPasajero!.isNotEmpty
-                      ? Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.blue, width: 2),
-                            image: DecorationImage(
-                              image: NetworkImage(widget.viaje.fotoPasajero!),
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        )
-                      : Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.blue, width: 2),
-                          ),
-                          child: const Icon(Icons.person, color: Colors.blue, size: 28),
-                        ),
-                  const SizedBox(width: 12),
+                  // Avatar
+                  GestureDetector(
+                    onTap: () =>
+                        _verFotoGrande(context, widget.viaje.fotoPasajero),
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                        image:
+                            widget.viaje.fotoPasajero != null &&
+                                widget.viaje.fotoPasajero!.isNotEmpty
+                            ? DecorationImage(
+                                image: NetworkImage(widget.viaje.fotoPasajero!),
+                                fit: BoxFit.cover,
+                              )
+                            : null,
+                        color: Colors.blue.shade100,
+                      ),
+                      child:
+                          widget.viaje.fotoPasajero == null ||
+                              widget.viaje.fotoPasajero!.isEmpty
+                          ? Icon(
+                              Icons.person,
+                              color: Colors.blue.shade700,
+                              size: 30,
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Tu pasajero',
-                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.blue.shade900.withOpacity(0.6),
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                         Text(
                           widget.viaje.nombrePasajero ?? 'Pasajero',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue.shade900,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: _llamarCliente,
-                    icon: const Icon(Icons.phone, color: Colors.blue),
+                  Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      onTap: _llamarCliente,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        child: const Icon(
+                          Icons.phone_rounded,
+                          color: Colors.blue,
+                          size: 24,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-          ],
 
-          // Action button - Navegar
+          const SizedBox(height: 24),
+
+          // Navigation Button
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: _abrirNavegacion,
-              icon: const Icon(Icons.navigation, size: 20),
+              icon: const Icon(Icons.navigation_rounded, size: 20),
               label: const Text('Abrir en Google Maps'),
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                side: BorderSide(color: Colors.blue.shade300, width: 2),
+                foregroundColor: Colors.indigo,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                side: BorderSide(color: Colors.indigo.shade100, width: 1.5),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
             ),
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
 
-          // Start trip button
+          // Start Trip Button
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
               onPressed: _iniciandoViaje ? null : _iniciarViaje,
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                backgroundColor: const Color(0xFF4CAF50), // Modern Green
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                elevation: 2,
               ),
               child: _iniciandoViaje
                   ? const SizedBox(
-                      height: 20,
-                      width: 20,
+                      height: 24,
+                      width: 24,
                       child: CircularProgressIndicator(
                         color: Colors.white,
-                        strokeWidth: 2,
+                        strokeWidth: 2.5,
                       ),
                     )
                   : const Text(
@@ -754,24 +824,27 @@ class _ViajeAceptadoConductorPantallaState
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        letterSpacing: 0.5,
                       ),
                     ),
             ),
           ),
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
 
-          // Cancel button
+          // Cancel Button
           TextButton(
             onPressed: _cancelarViaje,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.red.shade400,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
             child: const Text(
               'Cancelar viaje',
-              style: TextStyle(
-                color: Colors.red,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -876,6 +949,51 @@ class _ViajeAceptadoConductorPantallaState
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _verFotoGrande(BuildContext context, String? url) {
+    if (url == null || url.isEmpty) return;
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.zero,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(color: Colors.black87),
+              ),
+            ),
+            InteractiveViewer(
+              panEnabled: true,
+              minScale: 0.5,
+              maxScale: 4,
+              child: Image.network(url, fit: BoxFit.contain),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.close,
+                      color: Colors.white,
+                      size: 30,
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

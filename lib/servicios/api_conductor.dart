@@ -179,6 +179,51 @@ class ApiConductor {
   }
 
   // ============================================
+  // 📊 ESTADÍSTICAS DEL CONDUCTOR (HOY)
+  // ============================================
+  static Future<Map<String, dynamic>> obtenerEstadisticasHoy() async {
+    try {
+      final token = await SesionServicio.obtenerToken();
+      if (token == null || token.isEmpty) {
+        return {
+          'exito': false,
+          'viajesCompletadosHoy': 0,
+          'gananciasHoy': 0.0,
+        };
+      }
+
+      final response = await http.get(
+        Uri.parse('$_baseUrl/estadisticas-conductor'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return {
+          'exito': true,
+          'viajesCompletadosHoy': data['viajesCompletadosHoy'] ?? 0,
+          'gananciasHoy': (data['gananciasHoy'] ?? 0).toDouble(),
+        };
+      }
+
+      return {
+        'exito': false,
+        'viajesCompletadosHoy': 0,
+        'gananciasHoy': 0.0,
+      };
+    } catch (e) {
+      return {
+        'exito': false,
+        'viajesCompletadosHoy': 0,
+        'gananciasHoy': 0.0,
+      };
+    }
+  }
+
+  // ============================================
   // 🔄 OBTENER VIAJE ACTUAL (RECUPERACIÓN)
   // ============================================
   static Future<Map<String, dynamic>> obtenerViajeActual() async {
