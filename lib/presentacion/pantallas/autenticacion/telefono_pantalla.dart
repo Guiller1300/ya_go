@@ -65,6 +65,17 @@ class _TelefonoPantallaState extends State<TelefonoPantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    onPressed: () => context.go('/inicio_sesion'),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new,
+                      color: Colors.black87,
+                    ),
+                    tooltip: 'Regresar',
+                  ),
+                ),
                 const SizedBox(height: 40),
 
                 // Logo animado

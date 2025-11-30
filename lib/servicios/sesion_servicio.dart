@@ -5,12 +5,10 @@ import 'google_auth_servicio.dart';
 import '../modelos/usuario.dart';
 
 class SesionServicio {
-  // 🔐 Configuración de FlutterSecureStorage con opciones para Android
-  // Esto previene la pérdida de datos durante hot restart
+  // Almacenamiento seguro para la sesión
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(
       encryptedSharedPreferences: true,
-      // Esto asegura que los datos persistan incluso durante hot restart
       resetOnError: false,
     ),
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
@@ -24,8 +22,9 @@ class SesionServicio {
   static const _nombreKey = 'usuarioNombre';
   static const _apellidoKey = 'usuarioApellido';
   static const _telefonoKey = 'usuarioTelefono';
+  static const _fotoKey = 'usuarioFotoUrl';
 
-  // 💾 Guardar sesión completa
+  // Guardar sesión completa
   static Future<void> guardarSesion({
     required String token,
     required String email,
@@ -34,24 +33,34 @@ class SesionServicio {
     String? nombre,
     String? apellido,
     String? telefono,
+    String? fotoUrl,
   }) async {
     if (token.isEmpty) {
-      debugPrint('⚠️ ADVERTENCIA: Guardando sesión con token vacío');
+      debugPrint('[WARN] Guardando sesion con token vacio');
     }
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _emailKey, value: email);
     await _storage.write(key: _rolKey, value: rol);
     if (userId != null) await _storage.write(key: _userIdKey, value: userId);
     if (nombre != null) await _storage.write(key: _nombreKey, value: nombre);
-    if (apellido != null)
+    if (apellido != null) {
       await _storage.write(key: _apellidoKey, value: apellido);
-    if (telefono != null)
+    }
+    if (telefono != null) {
       await _storage.write(key: _telefonoKey, value: telefono);
+    }
+    if (fotoUrl != null && fotoUrl.isNotEmpty) {
+      await _storage.write(key: _fotoKey, value: fotoUrl);
+    } else {
+      await _storage.delete(key: _fotoKey);
+    }
 
-    debugPrint('🔐 Sesión guardada para $email con rol $rol (userId: $userId)');
+    debugPrint(
+      '[SESSION] Guardada para $email con rol $rol (userId: $userId)',
+    );
   }
 
-  // 🔍 Obtener usuario completo
+  // Obtener usuario completo
   static Future<Usuario?> obtenerUsuario() async {
     final email = await _storage.read(key: _emailKey);
     final token = await _storage.read(key: _tokenKey);
@@ -65,46 +74,45 @@ class SesionServicio {
       nombre: await _storage.read(key: _nombreKey),
       apellido: await _storage.read(key: _apellidoKey),
       telefono: await _storage.read(key: _telefonoKey),
+      fotoUrl: await _storage.read(key: _fotoKey),
       roles: [await _storage.read(key: _rolKey) ?? 'Cliente'],
     );
   }
 
-  // 🔑 Obtener token
-  /*static Future<String?> obtenerToken() async =>
-      await _storage.read(key: _tokenKey);*/
+  // Obtener token
   static Future<String?> obtenerToken() async {
     final token = await _storage.read(key: _tokenKey);
-    debugPrint('🪪 Token recuperado: $token');
+    debugPrint('[SESSION] Token recuperado: $token');
     return token;
   }
 
-  // 🆔 Obtener userId
+  // Obtener userId
   static Future<String?> obtenerUserId() async {
     final userId = await _storage.read(key: _userIdKey);
-    debugPrint('🆔 UserId recuperado: $userId');
+    debugPrint('[SESSION] UserId recuperado: $userId');
     return userId;
   }
 
-  // ✅ Verificar sesión
+  // Verificar sesión
   static Future<bool> haySesionActiva() async {
     final token = await _storage.read(key: _tokenKey);
     final email = await _storage.read(key: _emailKey);
     return token != null && token.isNotEmpty && email != null;
   }
 
-  // 🚪 Cerrar sesión completa
+  // Cerrar sesión completa
   static Future<void> cerrarSesion(BuildContext context) async {
     await _storage.deleteAll();
     await GoogleAuthServicio.cerrarSesionGoogle();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sesión cerrada correctamente')),
+        const SnackBar(content: Text('Sesion cerrada correctamente')),
       );
       context.go('/inicio_sesion');
     }
   }
 
-  // 🧹 Solo limpiar local para
+  // Solo limpiar datos locales
   static Future<void> limpiarSesionLocal() async {
     await _storage.deleteAll();
     await GoogleAuthServicio.cerrarSesionGoogle();

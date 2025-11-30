@@ -164,9 +164,13 @@ class MenuLateralConductorWidget extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          const CircleAvatar(
+          CircleAvatar(
             radius: 40,
-            backgroundImage: AssetImage('assets/images/perfil.png'),
+            backgroundImage: const AssetImage('assets/images/perfil.png'),
+            foregroundImage:
+                usuario?.fotoUrl != null && usuario!.fotoUrl!.isNotEmpty
+                ? NetworkImage(usuario.fotoUrl!)
+                : null,
           ),
           const SizedBox(height: 12),
 

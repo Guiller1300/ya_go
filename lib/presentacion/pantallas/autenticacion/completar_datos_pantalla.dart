@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:logger/logger.dart';
+import '../../../modelos/usuario.dart';
+import '../../../proveedores/usuario_proveedor.dart';
 import '../../../servicios/api_autenticacion.dart';
 import '../../../servicios/sesion_servicio.dart';
 
@@ -12,7 +15,7 @@ String determinarRutaInicio(List<String> roles) {
   return '/inicio';
 }
 
-class CompletarDatosPantalla extends StatefulWidget {
+class CompletarDatosPantalla extends ConsumerStatefulWidget {
   final String token;
   final String email;
   final String? userId;
@@ -33,10 +36,12 @@ class CompletarDatosPantalla extends StatefulWidget {
   static final Logger _logger = Logger();
 
   @override
-  State<CompletarDatosPantalla> createState() => _CompletarDatosPantallaState();
+  ConsumerState<CompletarDatosPantalla> createState() =>
+      _CompletarDatosPantallaState();
 }
 
-class _CompletarDatosPantallaState extends State<CompletarDatosPantalla> {
+class _CompletarDatosPantallaState
+    extends ConsumerState<CompletarDatosPantalla> {
   final _formKey = GlobalKey<FormState>();
   final _telefonoCtrl = TextEditingController();
   bool _guardando = false;
@@ -67,7 +72,22 @@ class _CompletarDatosPantallaState extends State<CompletarDatosPantalla> {
         nombre: widget.nombre,
         apellido: widget.apellido,
         telefono: _telefonoCtrl.text.trim(),
+        fotoUrl: null,
       );
+
+      // Actualizar provider global para que el menú lateral tenga datos al instante
+      final usuarioActualizado = Usuario(
+        id: widget.userId ?? '',
+        email: widget.email,
+        nombre: widget.nombre,
+        apellido: widget.apellido,
+        telefono: _telefonoCtrl.text.trim(),
+        fotoUrl: null,
+        roles: [rol],
+      );
+      await ref
+          .read(usuarioProveedor.notifier)
+          .establecerUsuario(usuarioActualizado, token: widget.token);
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

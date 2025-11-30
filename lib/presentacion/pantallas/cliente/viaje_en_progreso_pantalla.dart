@@ -206,7 +206,14 @@ class _ViajeEnProgresoPantallaState
           _conductorAsignado = true;
           _conductorNombre =
               conductor?['nombre'] ?? conductor?['Nombre'] ?? 'Conductor';
-          _conductorTelefono = conductor?['telefono'] ?? conductor?['Telefono'];
+          _conductorTelefono = (conductor?['telefono'] ??
+                  conductor?['Telefono'] ??
+                  conductor?['phoneNumber'] ??
+                  conductor?['PhoneNumber'] ??
+                  conductor?['telefonoConductor'] ??
+                  conductor?['TelefonoConductor'])
+              ?.toString()
+              .trim();
           _conductorFotoUrl = conductor?['fotoUrl'] ?? conductor?['FotoUrl'];
           _conductorPlaca = conductor?['placa'] ?? conductor?['Placa'];
           _conductorModelo = conductor?['modelo'] ?? conductor?['Modelo'];
@@ -595,7 +602,8 @@ class _ViajeEnProgresoPantallaState
   }
 
   Future<void> _llamarConductor() async {
-    if (_conductorTelefono == null || _conductorTelefono!.isEmpty) {
+    final telefono = _conductorTelefono?.trim();
+    if (telefono == null || telefono.isEmpty) {
       if (mounted) {
         try {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -611,11 +619,11 @@ class _ViajeEnProgresoPantallaState
       return;
     }
 
-    final telefonoFormateado = _formatearTelefono(_conductorTelefono!);
+    final telefonoFormateado = _formatearTelefono(telefono);
     final uri = Uri.parse('tel:$telefonoFormateado');
     try {
       if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
       } else {
         if (mounted) {
           try {

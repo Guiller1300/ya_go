@@ -53,10 +53,19 @@ class Viaje {
     idConductor: json['IdConductor'] ?? json['idConductor'],
     // Mapear teléfono del cliente desde el objeto Pasajero si existe
     telefonoCliente: json['Pasajero'] != null
-        ? (json['Pasajero']['PhoneNumber'] ?? json['Pasajero']['phoneNumber'])
+        ? (json['Pasajero']['PhoneNumber'] ??
+            json['Pasajero']['phoneNumber'] ??
+            json['Pasajero']['Telefono'] ??
+            json['Pasajero']['telefono'])
         : json['pasajero'] != null
-        ? (json['pasajero']['PhoneNumber'] ?? json['pasajero']['phoneNumber'])
-        : json['TelefonoCliente'] ?? json['telefonoCliente'],
+            ? (json['pasajero']['PhoneNumber'] ??
+                json['pasajero']['phoneNumber'] ??
+                json['pasajero']['Telefono'] ??
+                json['pasajero']['telefono'])
+            : json['TelefonoCliente'] ??
+                json['telefonoCliente'] ??
+                json['telefono_cliente'] ??
+                json['telefono'],
     origenLat: (json['OrigenLat'] ?? json['origenLat'] ?? 0).toDouble(),
     origenLng: (json['OrigenLng'] ?? json['origenLng'] ?? 0).toDouble(),
     destinoLat: (json['DestinoLat'] ?? json['destinoLat'] ?? 0).toDouble(),

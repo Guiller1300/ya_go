@@ -269,7 +269,7 @@ class _ViajeAceptadoConductorPantallaState
   }
 
   Future<void> _llamarCliente() async {
-    final phoneNumber = widget.viaje.telefonoCliente;
+    final phoneNumber = widget.viaje.telefonoCliente?.trim();
     if (phoneNumber == null || phoneNumber.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -285,7 +285,7 @@ class _ViajeAceptadoConductorPantallaState
     final url = Uri.parse('tel:$telefonoFormateado');
 
     if (await canLaunchUrl(url)) {
-      await launchUrl(url);
+      await launchUrl(url, mode: LaunchMode.externalApplication);
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

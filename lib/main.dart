@@ -232,7 +232,7 @@ class YaGo3App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'YA!GO3',
+      title: 'YA!GO',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         primarySwatch: Colors.pink,

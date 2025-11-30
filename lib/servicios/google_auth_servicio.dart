@@ -110,6 +110,7 @@ class GoogleAuthServicio {
         nombre: usuario.nombre,
         apellido: usuario.apellido,
         telefono: usuario.telefono,
+        fotoUrl: usuario.fotoUrl,
       );
 
       // ✅ Actualizar el provider global (para que el menú tenga datos)
