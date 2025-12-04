@@ -76,20 +76,7 @@ class MenuLateralConductorWidget extends ConsumerWidget {
                   }),
                   _opcionMenu(Icons.help_outline_rounded, 'Ayuda', () {
                     context.pop();
-                    _mostrarPantallaPlaceholder(
-                      context,
-                      'Ayuda',
-                      Icons.help_outline_rounded,
-                      [
-                        '¿Cómo aceptar un viaje?',
-                        '¿Cómo cancelar un viaje?',
-                        '¿Cómo calificar a un pasajero?',
-                        'Preguntas frecuentes (FAQ)',
-                        'Tutoriales de la app',
-                        'Políticas para conductores',
-                        'Maximizar ganancias',
-                      ],
-                    );
+                    context.push('/faq_conductor');
                   }),
                   _opcionMenu(Icons.support_agent_rounded, 'Soporte', () {
                     context.pop();

@@ -29,6 +29,8 @@ import 'presentacion/pantallas/cliente/calificacion_pantalla.dart';
 import 'presentacion/pantallas/comun/lista_viajes_pantalla.dart';
 import 'presentacion/pantallas/comun/detalle_viaje_pantalla.dart';
 import 'presentacion/pantallas/cliente/perfil_pasajero_pantalla.dart';
+import 'presentacion/pantallas/comun/faq_cliente_pantalla.dart';
+import 'presentacion/pantallas/comun/faq_conductor_pantalla.dart';
 
 // Conductor
 import 'presentacion/pantallas/conductor/inicio_conductor_pantalla.dart';
@@ -194,6 +196,14 @@ final _router = GoRouter(
     GoRoute(
       path: '/perfil_pasajero',
       builder: (context, state) => const PerfilPasajeroPantalla(),
+    ),
+    GoRoute(
+      path: '/faq_cliente',
+      builder: (context, state) => const FaqClientePantalla(),
+    ),
+    GoRoute(
+      path: '/faq_conductor',
+      builder: (context, state) => const FaqConductorPantalla(),
     ),
 
     // 🚖 Conductor
