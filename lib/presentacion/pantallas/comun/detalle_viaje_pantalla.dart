@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import '../../../configuracion/app_config.dart';
 import '../../../modelos/viaje_model.dart';
 
@@ -197,7 +198,7 @@ class _DetalleViajePantallaState extends State<DetalleViajePantalla> {
                 const SizedBox(width: 8),
                 Text(
                   widget.viaje.fechaSolicitud != null
-                      ? 'Fecha: ${widget.viaje.fechaSolicitud.toString().substring(0, 16)}'
+                      ? 'Fecha: ${DateFormat('dd/MM/yyyy HH:mm', 'es').format(widget.viaje.fechaSolicitud!)}'
                       : 'Fecha desconocida',
                   style: const TextStyle(fontWeight: FontWeight.w500),
                 ),

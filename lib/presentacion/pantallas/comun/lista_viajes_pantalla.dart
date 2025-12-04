@@ -20,7 +20,25 @@ class _ListaViajesPantallaState extends State<ListaViajesPantalla> {
   List<Viaje> _viajes = [];
   Map<String, String> _direccionesCache = {};
   String _userRole = 'Cliente';
-  DateTime _fechaFiltro = DateTime.now();
+  // Usar fecha actual en hora de Nicaragua (UTC-6) para coincidir con las fechas del servidor
+  DateTime _fechaFiltro = _obtenerFechaServidor();
+
+  /// Obtiene la fecha actual en la zona horaria del servidor (Nicaragua, UTC-6)
+  static DateTime _obtenerFechaServidor() {
+    // Obtener hora UTC actual
+    final utcNow = DateTime.now().toUtc();
+    // Restar 6 horas para obtener hora de Nicaragua
+    final nicaraguaNow = utcNow.subtract(const Duration(hours: 6));
+    // Retornar como DateTime local para evitar conversiones
+    return DateTime(
+      nicaraguaNow.year,
+      nicaraguaNow.month,
+      nicaraguaNow.day,
+      nicaraguaNow.hour,
+      nicaraguaNow.minute,
+      nicaraguaNow.second,
+    );
+  }
 
   @override
   void initState() {
@@ -30,11 +48,12 @@ class _ListaViajesPantallaState extends State<ListaViajesPantalla> {
   }
 
   Future<void> _seleccionarFecha() async {
+    final fechaServidor = _obtenerFechaServidor();
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _fechaFiltro,
       firstDate: DateTime(2024),
-      lastDate: DateTime.now(),
+      lastDate: fechaServidor,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -80,13 +99,25 @@ class _ListaViajesPantallaState extends State<ListaViajesPantalla> {
   Future<void> _cargarViajes() async {
     try {
       final viajes = await ApiViajes.obtenerMisViajes();
+
+      // Debug: Imprimir información sobre los viajes cargados
+      debugPrint('📋 Total de viajes cargados: ${viajes.length}');
+      debugPrint('📅 Fecha filtro actual: $_fechaFiltro');
+      for (var viaje in viajes) {
+        debugPrint('   - Viaje ${viaje.idViaje}: ${viaje.fechaSolicitud} (${viaje.estado})');
+      }
+
       if (mounted) {
         setState(() {
           _viajes = viajes;
           _cargando = false;
         });
+
+        // Debug: Imprimir viajes filtrados
+        debugPrint('🔍 Viajes filtrados para ${_fechaFiltro.year}-${_fechaFiltro.month}-${_fechaFiltro.day}: ${_viajesFiltrados.length}');
       }
     } catch (e) {
+      debugPrint('❌ Error al cargar viajes: $e');
       if (mounted) {
         setState(() => _cargando = false);
         ScaffoldMessenger.of(

@@ -17,6 +17,37 @@ class Viaje {
   final String? fotoPasajero;
   final String? fotoConductor;
 
+  /// Parsea una fecha del servidor manteniendo la hora del servidor
+  /// Convierte la fecha a un DateTime local sin aplicar conversiones de zona horaria
+  static DateTime? _parseFechaServidor(String? fechaStr) {
+    if (fechaStr == null) return null;
+
+    try {
+      // Parsear la fecha
+      DateTime fecha = DateTime.parse(fechaStr);
+
+      // Si es UTC, convertir a hora local del servidor (Nicaragua, UTC-6)
+      if (fecha.isUtc) {
+        // Restar 6 horas para convertir de UTC a hora de Nicaragua
+        fecha = fecha.subtract(const Duration(hours: 6));
+      }
+
+      // Retornar como DateTime local (sin zona horaria) para evitar conversiones adicionales
+      return DateTime(
+        fecha.year,
+        fecha.month,
+        fecha.day,
+        fecha.hour,
+        fecha.minute,
+        fecha.second,
+        fecha.millisecond,
+        fecha.microsecond,
+      );
+    } catch (e) {
+      return null;
+    }
+  }
+
   Viaje({
     this.idViaje,
     this.idPasajero,
@@ -74,11 +105,9 @@ class Viaje {
     duracionMin: (json['DuracionMin'] ?? json['duracionMin'] ?? 0).toInt(),
     costo: (json['Costo'] ?? json['costo'] ?? 0).toDouble(),
     estado: json['Estado'] ?? json['estado'],
-    fechaSolicitud: json['FechaSolicitud'] != null
-        ? DateTime.parse(json['FechaSolicitud'])
-        : json['fechaSolicitud'] != null
-        ? DateTime.parse(json['fechaSolicitud'])
-        : null,
+    fechaSolicitud: _parseFechaServidor(
+      json['FechaSolicitud'] ?? json['fechaSolicitud'],
+    ),
     nombrePasajero: json['Pasajero'] != null
         ? (json['Pasajero']['Nombre'] ?? json['Pasajero']['nombre'])
         : json['pasajero'] != null
