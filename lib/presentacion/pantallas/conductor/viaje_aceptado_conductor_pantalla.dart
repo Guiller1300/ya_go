@@ -6,6 +6,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:geocoding/geocoding.dart';
 import '../../../modelos/viaje_model.dart';
 import '../../../servicios/api_conductor.dart';
 import '../../../servicios/api_viajes.dart';
@@ -40,11 +41,15 @@ class _ViajeAceptadoConductorPantallaState
   int _tiempoTranscurrido = 0;
   Timer? _timer;
 
+  // 📍 Dirección del punto de recogida
+  String _direccionRecogida = 'Cargando dirección...';
+
   @override
   void initState() {
     super.initState();
     _inicializarMapa();
     _iniciarTimer();
+    _obtenerDireccionRecogida();
   }
 
   @override
@@ -66,6 +71,49 @@ class _ViajeAceptadoConductorPantallaState
     final minutos = segundos ~/ 60;
     final segs = segundos % 60;
     return '${minutos.toString().padLeft(2, '0')}:${segs.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _obtenerDireccionRecogida() async {
+    try {
+      List<Placemark> placemarks = await placemarkFromCoordinates(
+        widget.viaje.origenLat,
+        widget.viaje.origenLng,
+      );
+
+      if (placemarks.isNotEmpty && mounted) {
+        final place = placemarks.first;
+        String direccion = '';
+
+        // Construir la dirección con las partes disponibles
+        if (place.street != null && place.street!.isNotEmpty) {
+          direccion = place.street!;
+        }
+        if (place.subLocality != null && place.subLocality!.isNotEmpty) {
+          if (direccion.isNotEmpty) direccion += ', ';
+          direccion += place.subLocality!;
+        }
+        if (place.locality != null && place.locality!.isNotEmpty) {
+          if (direccion.isNotEmpty) direccion += ', ';
+          direccion += place.locality!;
+        }
+
+        // Si no hay información, mostrar al menos ciudad o país
+        if (direccion.isEmpty) {
+          direccion = place.locality ?? place.country ?? 'Dirección no disponible';
+        }
+
+        setState(() {
+          _direccionRecogida = direccion;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error obteniendo dirección: $e');
+      if (mounted) {
+        setState(() {
+          _direccionRecogida = '${widget.viaje.origenLat.toStringAsFixed(4)}, ${widget.viaje.origenLng.toStringAsFixed(4)}';
+        });
+      }
+    }
   }
 
   Future<void> _inicializarMapa() async {
@@ -673,7 +721,7 @@ class _ViajeAceptadoConductorPantallaState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${widget.viaje.origenLat.toStringAsFixed(4)}, ${widget.viaje.origenLng.toStringAsFixed(4)}',
+                      _direccionRecogida,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,

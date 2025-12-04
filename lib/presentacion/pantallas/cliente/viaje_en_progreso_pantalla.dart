@@ -1186,7 +1186,7 @@ class _ViajeEnProgresoPantallaState
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(
-                            Icons.local_taxi_rounded,
+                            Icons.two_wheeler,
                             color: Colors.blue.shade700,
                             size: 24,
                           ),

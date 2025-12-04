@@ -39,10 +39,75 @@ class MenuLateralConductorWidget extends ConsumerWidget {
                     context.pop();
                     context.push('/conductor/perfil');
                   }),
-                  _opcionMenu(Icons.security_rounded, 'Seguridad', () {}),
-                  _opcionMenu(Icons.settings_rounded, 'Configuración', () {}),
-                  _opcionMenu(Icons.help_outline_rounded, 'Ayuda', () {}),
-                  _opcionMenu(Icons.support_agent_rounded, 'Soporte', () {}),
+                  _opcionMenu(Icons.security_rounded, 'Seguridad', () {
+                    context.pop();
+                    _mostrarPantallaPlaceholder(
+                      context,
+                      'Seguridad',
+                      Icons.security_rounded,
+                      [
+                        'Contactos de emergencia',
+                        'Compartir ubicación en tiempo real',
+                        'Verificación de identidad del pasajero',
+                        'Historial de viajes para tu seguridad',
+                        'Configurar PIN de seguridad',
+                        'Llamada de emergencia rápida (118)',
+                        'Reportar incidente',
+                      ],
+                    );
+                  }),
+                  _opcionMenu(Icons.settings_rounded, 'Configuración', () {
+                    context.pop();
+                    _mostrarPantallaPlaceholder(
+                      context,
+                      'Configuración',
+                      Icons.settings_rounded,
+                      [
+                        'Modo oscuro',
+                        'Idioma de la aplicación',
+                        'Notificaciones push',
+                        'Permisos de ubicación',
+                        'Métodos de cobro',
+                        'Preferencias de viaje',
+                        'Privacidad y datos',
+                        'Configurar vehículo',
+                      ],
+                    );
+                  }),
+                  _opcionMenu(Icons.help_outline_rounded, 'Ayuda', () {
+                    context.pop();
+                    _mostrarPantallaPlaceholder(
+                      context,
+                      'Ayuda',
+                      Icons.help_outline_rounded,
+                      [
+                        '¿Cómo aceptar un viaje?',
+                        '¿Cómo cancelar un viaje?',
+                        '¿Cómo calificar a un pasajero?',
+                        'Preguntas frecuentes (FAQ)',
+                        'Tutoriales de la app',
+                        'Políticas para conductores',
+                        'Maximizar ganancias',
+                      ],
+                    );
+                  }),
+                  _opcionMenu(Icons.support_agent_rounded, 'Soporte', () {
+                    context.pop();
+                    _mostrarPantallaPlaceholder(
+                      context,
+                      'Soporte',
+                      Icons.support_agent_rounded,
+                      [
+                        'Chat en vivo con soporte',
+                        'Reportar un problema técnico',
+                        'Contactar por correo: soporte-conductores@yago.com',
+                        'Teléfono de soporte: +505 1234-5678',
+                        'Horario de atención: 24/7',
+                        'Enviar comentarios',
+                        'Centro de ayuda para conductores',
+                      ],
+                    );
+                  }),
                   const Divider(thickness: 1, indent: 20, endIndent: 20),
                   _opcionMenu(Icons.info_outline_rounded, 'Acerca de YA!GO', () {
                     showAboutDialog(
@@ -255,5 +320,193 @@ class MenuLateralConductorWidget extends ConsumerWidget {
       return '${u.nombre ?? ''} ${u.apellido ?? ''}'.trim();
     }
     return u.email ?? 'Conductor YA!GO';
+  }
+
+  // 🧩 Mostrar pantalla placeholder
+  void _mostrarPantallaPlaceholder(
+    BuildContext context,
+    String titulo,
+    IconData icono,
+    List<String> items,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        height: MediaQuery.of(context).size.height * 0.75,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        ),
+        child: Column(
+          children: [
+            // Drag Handle
+            Container(
+              margin: const EdgeInsets.only(top: 12, bottom: 8),
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+
+            // Header
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF4A00E0), Color(0xFF8E2DE2)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Icon(icono, color: Colors.white, size: 28),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      titulo,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+
+            // Badge "Próximamente"
+            Container(
+              margin: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0F0FF),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: const Color(0xFF6200EA).withOpacity(0.3),
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.rocket_launch, color: Color(0xFF6200EA), size: 18),
+                  SizedBox(width: 8),
+                  Text(
+                    'Próximamente disponible',
+                    style: TextStyle(
+                      color: Color(0xFF6200EA),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Lista de items
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8FA),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: Colors.grey.shade200,
+                      ),
+                    ),
+                    child: ListTile(
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0F0FF),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_outline,
+                          color: Color(0xFF6200EA),
+                          size: 20,
+                        ),
+                      ),
+                      title: Text(
+                        items[index],
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.lock_outline,
+                        color: Colors.grey.shade400,
+                        size: 18,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            // Footer
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Text(
+                    'Estamos trabajando para traerte estas funcionalidades',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6200EA),
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(double.infinity, 50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'Entendido',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
